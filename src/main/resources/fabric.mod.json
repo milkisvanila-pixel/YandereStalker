@@ -1,0 +1,22 @@
+
+{
+  "schemaVersion": 1,
+  "id": "yandere_stalker",
+  "version": "${version}",
+  "name": "Yandere Stalker",
+  "description": "A multiplayer horror mod about an obsessive stalker.",
+  "authors": ["YandereStalker Team"],
+  "license": "All-Rights-Reserved",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.yanderestalker.YandereStalker"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
