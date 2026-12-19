@@ -9,6 +9,12 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.core.particles.ParticleTypes;
 import com.yanderestalker.ai.Watch;
 import java.util.*;
+import com.yanderestalker.data.Memory;
+import com.yanderestalker.chat.Keywords;
+import com.yanderestalker.gifts.Gifts;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 
 final class Director {
     private StalkerEntity actor;
@@ -20,11 +26,60 @@ final class Director {
     private int delay = 10 + random.nextInt(30);
     private int remaining;
 
+    private final Memory memory;
+    private final Memory.State state;
+    private final MinecraftServer server;
+    Director(MinecraftServer server) {
+        this.server = server;
+        memory = server.overworld().getDataStorage().computeIfAbsent(Memory.TYPE);
+        state = memory.state;
+    }
+
+    private boolean signal(ServerPlayer p, String type, int seconds, int points) {
+        if (!state.selection.accept(p.getUUID(), type, server.overworld().getGameTime(), seconds*20, points)) return false;
+        memory.setDirty();
+        if (points > 1 && state.selection.favorite() == null)
+            p.sendSystemMessage(Component.literal(state.selection.score(p.getUUID()) >= 16 ?
+                "Он задержал на тебе взгляд." : "Кажется, он тебя заметил."), true);
+        return true;
+    }
+
+    private boolean near(ServerPlayer p, int range) {
+        return actor != null && actor.isAlive() && actor.level()==p.level() && p.distanceTo(actor) <= range;
+    }
+
+    void chat(ServerPlayer p, String text) {
+        boolean looking = near(p,14) && p.hasLineOfSight(actor)
+            && p.getLookAngle().dot(actor.getEyePosition().subtract(p.getEyePosition()).normalize()) > .96;
+        if (near(p,32) && Keywords.kind(text,looking)) signal(p,"chat",40,4);
+    }
+
+    void touch(ServerPlayer p) {
+        if (near(p,5)) signal(p,"touch",35,3);
+    }
+
+    void damage(ServerPlayer p, LivingEntity victim) {
+        if (victim == actor) signal(p,"attack",2,-8);
+        else if (near(p,20) && victim instanceof Mob mob && mob.getTarget()==actor) signal(p,"protect",30,6);
+    }
+
     void tick(MinecraftServer server) {
         if (server.getTickCount() % 10 != 0) return;
         var online = server.getPlayerList().getPlayers().stream()
             .filter(p -> p.isAlive() && !p.isSpectator()).toList();
+        if (state.selection.decide()) {
+            memory.setDirty();
+            var chosen = server.getPlayerList().getPlayer(state.selection.favorite());
+            if (chosen != null) chosen.sendSystemMessage(Component.literal("Теперь я вижу только тебя."));
+        }
+        if (state.selection.favorite() != null)
+            online = online.stream().filter(p -> p.getUUID().equals(state.selection.favorite())).toList();
         if (actor != null) {
+            if (!actor.isAlive()) { vanish(); return; }
+            Gifts.scan(actor,state,(p,points) -> signal(p,"gift",60,points));
+            for (var p : online) {
+                if (near(p,12) && p.hasLineOfSight(actor)) signal(p,"time",20,1);
+            }
             if (!actor.isAlive() || !online.contains(focus) || actor.level() != focus.level()
                     || actor.distanceTo(focus) > 60 || --remaining <= 0 || !watch.update(actor, focus)) vanish();
             return;
@@ -34,6 +89,7 @@ final class Director {
         if (choices.stream().allMatch(p -> observed.contains(p.getUUID()))) observed.clear();
         choices.removeIf(p -> observed.contains(p.getUUID()));
         Collections.shuffle(choices, random);
+        if (random.nextBoolean()) choices.sort(Comparator.comparingInt(p -> -state.selection.score(p.getUUID())));
         delay = 8;
         for (var player : choices) {
             if (!spawn(player)) {
@@ -43,7 +99,7 @@ final class Director {
             observed.add(player.getUUID());
             focus = player;
             watch = new Watch(random.nextBoolean());
-            remaining = 20 + random.nextInt(38);
+            remaining = 20 + random.nextInt(38) + Math.min(25,state.selection.score(player.getUUID()));
             actor.playSound(SoundEvents.ENDERMAN_AMBIENT, 0.35F, 0.65F);
             break;
         }
@@ -57,7 +113,7 @@ final class Director {
         }
         actor = null;
         focus = null;
-        delay = 32 + random.nextInt(120);
+        delay = state.selection.favorite() == null ? 32 + random.nextInt(120) : 12 + random.nextInt(48);
     }
 
     private boolean spawn(ServerPlayer player) {

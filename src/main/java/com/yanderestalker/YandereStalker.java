@@ -23,8 +23,22 @@ public class YandereStalker implements ModInitializer {
             .add(Attributes.MAX_HEALTH, 40).add(Attributes.MOVEMENT_SPEED, 0.29)
             .add(Attributes.ATTACK_DAMAGE, 5).add(Attributes.FOLLOW_RANGE, 48));
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            Director director = new Director();
+            Director director = new Director(server);
             directors.put(server, director);
+        });
+        net.fabricmc.fabric.api.message.v1.ServerMessageEvents.CHAT_MESSAGE.register((message, player, params) ->
+            directors.get(player.level().getServer()).chat(player, message.signedContent()));
+        net.fabricmc.fabric.api.event.player.UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (hand == net.minecraft.world.InteractionHand.MAIN_HAND && entity instanceof StalkerEntity) {
+                if (player instanceof net.minecraft.server.level.ServerPlayer sp)
+                    directors.get(sp.level().getServer()).touch(sp);
+                return net.minecraft.world.InteractionResult.SUCCESS;
+            }
+            return net.minecraft.world.InteractionResult.PASS;
+        });
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DAMAGE.register((victim, source, base, damage, blocked) -> {
+            if (!blocked && damage > 0 && source.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp)
+                directors.get(sp.level().getServer()).damage(sp,victim);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> directors.get(server).tick(server));
         ServerLifecycleEvents.SERVER_STOPPED.register(directors::remove);
