@@ -22,6 +22,7 @@ final class Director {
     private int resetUntil;
 
     String debug(ServerPlayer p,String action) {
+        if(action.startsWith("ai ")) return aiCommand(p,action);
         String[] words=action.split(" ");
         memory.setDirty();
         switch(action) {
@@ -248,8 +249,7 @@ final class Director {
             if (!waiting && !text.isBlank() && text.length()<=100 && now-lastReply>=160) {
                 lastReply=now;
                 String fallback=story.reply(state.bond,text);
-                var owner=server.getSingleplayerProfile();
-                if (ai.isPresent() && owner!=null && p.getUUID().equals(owner.id()) && !Keywords.rejects(text))
+                if (ai.isPresent() && eligible(p,ai.get()) && !Keywords.rejects(text))
                     generate(p,text,fallback,ai.get());
                 else {
                     String job=Jobs.local(text);
@@ -278,16 +278,67 @@ final class Director {
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Reply(page,body));
     }
 
+    private static String items(net.minecraft.world.Container bag) {
+        var list=new StringBuilder();
+        for(int i=0;i<bag.getContainerSize() && list.length()<360;i++) {
+            var stack=bag.getItem(i);
+            if(!stack.isEmpty()) list.append(i).append('=').append(stack.getItem()).append('*').append(stack.getCount()).append(' ');
+        }
+        return list.toString();
+    }
+    private String context(ServerPlayer p) {
+        var w=p.level();
+        var pos=p.blockPosition();
+        var around=new HashSet<String>();
+        BlockPos.betweenClosedStream(pos.offset(-3,-1,-3),pos.offset(3,2,3))
+            .filter(q -> w.getChunkSource().hasChunk(q.getX() >> 4,q.getZ() >> 4))
+            .forEach(q -> around.add(w.getBlockState(q).getBlock().toString()));
+        var mobs=w.getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(10)).stream()
+            .limit(10).map(m -> m.getType().getDescriptionId()+(m.getTarget()==p?"!":"")).toList();
+        var notes=state.story.history;
+        return " Игрок "+pos.toShortString()+" HP "+p.getHealth()+" еда "+p.getFoodData().getFoodLevel()+" "+items(p.getInventory())+
+            " Спутник "+(actor==null?"вдали":actor.blockPosition().toShortString()+" HP "+actor.getHealth()+" еда "+actor.hunger+
+            " слоты 27 рука 36-40 броня и вторая рука "+items(actor.bag))+" "+w.dimension().identifier()+" "+w.getBiome(pos).unwrapKey()+
+            " дождь "+w.isRaining()+" блоки "+around.stream().limit(14).toList()+" мобы "+mobs+
+            " доверие "+state.bond.trust+" цель "+Journey.STEPS[state.progression]+" задача "+state.task+state.jobs.queue+
+            " память "+notes.subList(Math.max(0,notes.size()-3),notes.size());
+    }
+
+    private boolean eligible(ServerPlayer p,PhoneAI bot) {
+        var owner=server.getSingleplayerProfile();
+        return bot.enabled && (owner==null?bot.multiplayer:p.getUUID().equals(owner.id()));
+    }
+    private String aiCommand(ServerPlayer p,String action) {
+        if(ai.isEmpty()) return "Проверь enabled, apiKey и baseUrl в config/yandere-ai.properties. Затем перезапусти мир.";
+        var bot=ai.get();
+        if(action.equals("ai disable")) bot.enabled=false;
+        if(action.equals("ai enable")) bot.enabled=true;
+        if(action.startsWith("ai ask ") || action.equals("ai test")) {
+            if(!eligible(p,bot) || !p.getUUID().equals(state.selection.favorite())) return "Нужны разрешение ИИ и привязка.";
+            if(waiting) return "Уже жду ответа.";
+            String text=action.equals("ai test")?"Ответь: связь есть.":action.substring(7);
+            if(text.length()>100) return "До 100 символов.";
+            generate(p,text,state.story.reply(state.bond,text),bot);
+            return "Проверяю…";
+        }
+        return bot.info();
+    }
+
     private void generate(ServerPlayer p,String text,String fallback,PhoneAI bot) {
         UUID id=p.getUUID();
         String context="Настроение: "+state.bond.mood()+". "+(near(p,10)?"Ты рядом.":"Ты вдали.")+
             (p.level().isDarkOutside()?" Сейчас темно.":" Сейчас светло.")+" Задание: "+state.story.quest();
+        if(bot.worldContext) context+=context(p);
+        var original=state;
         waiting=true;
         bot.ask(text,context).thenAccept(answer -> server.execute(() -> {
             waiting=false;
-            if (!id.equals(state.selection.favorite())) return;
-            boolean local=answer.isBlank();
-            String line=local ? fallback : answer;
+            if (state!=original || !bot.enabled || !id.equals(state.selection.favorite())) return;
+            var parsed=PhoneAI.parse(answer);
+            boolean local=parsed.text().isBlank();
+            String line=local ? fallback+" • "+bot.status : parsed.text();
+            if(bot.worldContext && !parsed.actions().isEmpty()) line+=" "+state.jobs.propose(parsed.actions());
+            else if(local && !Jobs.local(text).isEmpty()) line+=" "+state.jobs.propose(List.of(Jobs.local(text)));
             if (!local) bot.remember(text,line);
             var current=server.getPlayerList().getPlayer(id);
             if (current==null) state.story.rememberAnswer(line);
@@ -618,6 +669,8 @@ final class Director {
             asleep=loved.isSleeping();
             state.bond.ignored++;
             state.story.second(loved,state.bond,near(loved,6));
+            state.ownerName=loved.getScoreboardName();
+            if(state.story.seconds%10==0) Journey.update(loved,state);
             if (state.bond.ignored>=180 || state.bond.refusals>1) delay=Math.min(delay,10);
             if (state.horror>0 && state.bond.refusals>=3 && state.story.seconds%35==0) {
                 loved.level().playSound(null,loved.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,net.minecraft.sounds.SoundSource.HOSTILE,.6F,.6F);

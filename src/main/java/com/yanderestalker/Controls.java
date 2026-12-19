@@ -27,6 +27,13 @@ final class Controls {
         for(String name:"house bridge light".split(" ")) add(root,"task build "+name,find);
         for(String name:"zombie skeleton spider creeper enderman ender_dragon".split(" ")) add(root,"task attack "+name,find);
         for(String name:"confirm farm cook smelt".split(" ")) add(root,"task "+name,find);
+        for(String name:"enable disable test status usage debug".split(" ")) add(root,"ai "+name,find);
+        root.then(literal("ai").then(literal("ask").then(argument("message",StringArgumentType.greedyString()).executes(ctx -> {
+            var src=ctx.getSource();
+            var text=find.apply(src.getServer()).debug(src.getPlayerOrException(),"ai ask "+StringArgumentType.getString(ctx,"message"));
+            src.sendSuccess(()->Component.literal(text),false);
+            return 1;
+        }))));
         dispatcher.register(root);
     }
 

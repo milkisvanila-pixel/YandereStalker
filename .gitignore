@@ -4,3 +4,4 @@ run/
 .idea/
 *.iml
 config/yandere-ai.properties
+config/yandere-usage.txt
