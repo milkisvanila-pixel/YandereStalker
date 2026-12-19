@@ -17,6 +17,7 @@ import net.minecraft.resources.Identifier;
 public final class StalkerClient implements ClientModInitializer {
     static int skin = -1;
     @Override public void onInitializeClient() {
+        PhoneScreen.register();
         ClientPlayNetworking.registerGlobalReceiver(Appearance.TYPE, (packet, context) -> skin = packet.skin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skin = -1);
         EntityRenderers.register(YandereStalker.STALKER, Renderer::new);

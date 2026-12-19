@@ -8,7 +8,7 @@ import net.minecraft.world.item.Items;
 import java.util.function.BiPredicate;
 
 public final class Gifts {
-    public static void scan(StalkerEntity actor, Memory.State state, BiPredicate<ServerPlayer,Integer> accept) {
+    public static void scan(StalkerEntity actor, Memory.State state, BiPredicate<ServerPlayer,Integer> accept, java.util.function.BiConsumer<ServerPlayer,Boolean> received) {
         for (var drop : actor.level().getEntitiesOfClass(ItemEntity.class,actor.getBoundingBox().inflate(3))) {
             if (drop.getAge() > 60 || !(drop.getOwner() instanceof ServerPlayer p)
                 || p.distanceTo(actor) > 8 || !actor.hasLineOfSight(drop)) continue;
@@ -20,6 +20,7 @@ public final class Gifts {
             if (!accept.test(p, iron ? 5 : bread ? 3 : 1)) continue;
             if (bread) state.bread++;
             if (iron) state.iron++;
+            if (bread || iron) received.accept(p,bread);
             if (stack.getCount() == 1) drop.discard();
             else drop.setItem(stack.copyWithCount(stack.getCount()-1));
         }

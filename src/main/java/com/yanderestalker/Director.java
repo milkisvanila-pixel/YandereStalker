@@ -94,7 +94,57 @@ final class Director {
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Appearance(visible));
     }
 
-    int skin(ServerPlayer p, int index) {
+    private int lastRequest=-10, lastReply=-200;
+    void phone(ServerPlayer p, com.yanderestalker.network.Request input) {
+        if (!p.getUUID().equals(state.selection.favorite()) || !p.isAlive() || p.isSpectator()) return;
+        int now=server.getTickCount();
+        if (now-lastRequest<3) return;
+        lastRequest=now;
+        var story=state.story;
+        int page=input.action();
+        if (!story.unlocked) {
+            p.sendSystemMessage(Component.literal("Пока только тишина…"),true);
+            return;
+        }
+        if (page>=10 && page<=12) {
+            skin(p,page-10);
+            page=2;
+        } else if (page==7) {
+            page=1;
+            var text=input.text().strip().replaceAll("[\\p{Cntrl}§]","");
+            if (!text.isBlank() && text.length()<=100 && now-lastReply>=160) {
+                lastReply=now;
+                story.reply(p,state.bond,text);
+                memory.setDirty();
+            } else p.sendSystemMessage(Component.literal("Подожди немного перед ответом."),true);
+        } else if (page==8) {
+            deliver(p);
+            page=5;
+        }
+        if (page<0 || page>6) return;
+        String body=switch(page) {
+            case 1 -> String.join("\n",story.messages);
+            case 2 -> "";
+            case 3 -> story.status(state.bond);
+            case 4 -> story.quest();
+            case 5 -> state.bread+state.iron==0 ? "Сейчас здесь пусто." : "Хлеб × "+state.bread+"   Железо × "+state.iron;
+            case 6 -> String.join("\n",story.history);
+            default -> "На связи • Твой сталкер";
+        };
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Reply(page,body));
+    }
+
+    private void deliver(ServerPlayer p) {
+        if (state.bread+state.iron==0) return;
+        boolean food = state.bread>0;
+        var gift = new net.minecraft.world.item.ItemStack(food ? net.minecraft.world.item.Items.BREAD : net.minecraft.world.item.Items.IRON_INGOT);
+        if (!p.addItem(gift)) return;
+        if (food) state.bread--; else state.iron--;
+        state.story.note(food ? "Получен хлеб." : "Получено железо.");
+        memory.setDirty();
+    }
+
+    private int skin(ServerPlayer p, int index) {
         if (!p.getUUID().equals(state.selection.favorite())) return 0;
         state.skin = index;
         memory.setDirty();
@@ -161,6 +211,12 @@ final class Director {
         if (state.selection.favorite()!=null && !online.isEmpty() && server.getTickCount()%20==0) {
             var loved = online.getFirst();
             state.bond.ignored++;
+            state.story.second(loved,state.bond,near(loved,6));
+            if (state.bond.ignored==180 || state.bond.refusals>1) delay=Math.min(delay,10);
+            if (state.bond.refusals>=3 && state.story.seconds%35==0) {
+                loved.level().playSound(null,loved.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,net.minecraft.sounds.SoundSource.HOSTILE,.6F,.6F);
+                loved.level().sendParticles(ParticleTypes.ASH,loved.getX(),loved.getY()+1,loved.getZ(),50,2,1,2,.02);
+            }
             if (state.bond.ignored%20==0) {
                 boolean company = loved.level().players().stream().anyMatch(other -> other!=loved && !other.isSpectator() && other.distanceTo(loved)<5);
                 state.bond.adjust(0,0,company ? 6 : -4,-2);
@@ -171,7 +227,10 @@ final class Director {
         }
         if (actor != null) {
             if (!actor.isAlive() || !online.contains(focus) || actor.level()!=focus.level() || actor.distanceTo(focus)>60) { vanish(); return; }
-            Gifts.scan(actor,state,(p,points) -> signal(p,"gift",60,points));
+            Gifts.scan(actor,state,(p,points) -> signal(p,"gift",60,points),(p,bread) -> {
+                if (state.story.unlocked && (bread && state.story.task==0 || !bread && state.story.task==3))
+                    state.story.complete(p,state.bond);
+            });
             for (var p : online) {
                 if (near(p,12) && p.hasLineOfSight(actor)) signal(p,"time",20,1);
             }
@@ -210,6 +269,12 @@ final class Director {
             }
             observed.add(player.getUUID());
             focus = player;
+            if (player.getUUID().equals(state.selection.favorite())) {
+                state.story.visits++;
+                if (state.story.visits==1) state.story.say(player,"Видишь силуэт? Это я.");
+                if (state.bond.trust>45 && player.getFoodData().needsFood() && state.bread>0) deliver(player);
+                memory.setDirty();
+            }
             watch = new Watch(random.nextBoolean());
             remaining = 20 + random.nextInt(38) + Math.min(25,state.selection.score(player.getUUID()));
             actor.playSound(SoundEvents.ENDERMAN_AMBIENT, 0.35F, 0.65F);

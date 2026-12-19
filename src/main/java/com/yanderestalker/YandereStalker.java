@@ -2,8 +2,9 @@ package com.yanderestalker;
 
 import com.yanderestalker.entity.StalkerEntity;
 import com.yanderestalker.network.Appearance;
+import com.yanderestalker.network.Request;
+import com.yanderestalker.network.Reply;
 import net.fabricmc.fabric.api.networking.v1.*;
-import static net.minecraft.commands.Commands.*;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
@@ -23,14 +24,12 @@ public class YandereStalker implements ModInitializer {
 
     @Override public void onInitialize() {
         PayloadTypeRegistry.clientboundPlay().register(Appearance.TYPE,Appearance.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(Reply.TYPE,Reply.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(request,ctx) ->
+            directors.get(ctx.server()).phone(ctx.player(),request));
         ServerPlayConnectionEvents.JOIN.register((listener, sender, server) ->
             directors.get(server).sync(listener.player));
-        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) ->
-            dispatcher.register(literal("ys").then(literal("skin").then(argument("number",
-                com.mojang.brigadier.arguments.IntegerArgumentType.integer(1,3)).executes(ctx -> {
-                    var player = ctx.getSource().getPlayerOrException();
-                    return directors.get(player.level().getServer()).skin(player, ctx.getArgument("number", Integer.class)-1);
-                })))));
         FabricDefaultAttributeRegistry.register(STALKER, Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 40).add(Attributes.MOVEMENT_SPEED, 0.29)
             .add(Attributes.ATTACK_DAMAGE, 5).add(Attributes.FOLLOW_RANGE, 48));
