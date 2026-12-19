@@ -117,7 +117,11 @@ final class Director {
                 lastReply=now;
                 story.reply(p,state.bond,text);
                 memory.setDirty();
-            } else p.sendSystemMessage(Component.literal("Подожди немного перед ответом."),true);
+            } else {
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,
+                    new com.yanderestalker.network.Reply(-1,"Подожди немного…"));
+                return;
+            }
         } else if (page==8) {
             deliver(p);
             page=5;
