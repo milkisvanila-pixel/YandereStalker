@@ -18,6 +18,7 @@ public final class StalkerClient implements ClientModInitializer {
     static int skin = -1;
     @Override public void onInitializeClient() {
         PhoneScreen.register();
+        Wardrobe.register();
         ClientPlayNetworking.registerGlobalReceiver(Appearance.TYPE, (packet, context) -> skin = packet.skin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skin = -1);
         EntityRenderers.register(YandereStalker.STALKER, Renderer::new);
@@ -62,24 +63,26 @@ public final class StalkerClient implements ClientModInitializer {
     }
 
     static final class Renderer extends HumanoidMobRenderer<StalkerEntity, State, HumanoidModel<State>> {
-        private final HumanoidModel<State> human;
+        private final HumanoidModel<State> human,slim;
         private final Shadow shadow;
         Renderer(EntityRendererProvider.Context context) {
             super(context, new Human(context.bakeLayer(ModelLayers.PLAYER)), 0.45F);
             human = model;
+            slim = new Human(context.bakeLayer(ModelLayers.PLAYER_SLIM));
             shadow = new Shadow(context.bakeLayer(ModelLayers.PLAYER));
         }
         @Override public State createRenderState() { return new State(); }
         @Override public void extractRenderState(StalkerEntity entity, State state, float delta) {
             super.extractRenderState(entity,state,delta);
-            state.appearance = skin;
+            state.appearance = Wardrobe.active!=null?3:skin;
             state.gesture = entity.gesture();
         }
         @Override public void submit(State state, PoseStack pose, SubmitNodeCollector nodes, CameraRenderState camera) {
-            model = state.appearance < 0 ? shadow : human;
+            model = state.appearance < 0 ? shadow : state.appearance==3 && Wardrobe.active!=null && Wardrobe.active.slim()?slim:human;
             super.submit(state, pose, nodes, camera);
         }
         @Override public Identifier getTextureLocation(State state) {
+            if(state.appearance==3) return Wardrobe.ACTIVE;
             String name = state.appearance < 0 ? "shadow" : "human"+state.appearance;
             return Identifier.fromNamespaceAndPath(YandereStalker.MOD_ID, "textures/entity/"+name+".png");
         }

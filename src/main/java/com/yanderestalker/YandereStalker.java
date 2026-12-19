@@ -2,6 +2,7 @@ package com.yanderestalker;
 
 import com.yanderestalker.entity.StalkerEntity;
 import com.yanderestalker.network.Appearance;
+import com.yanderestalker.network.Look;
 import com.yanderestalker.network.Request;
 import com.yanderestalker.network.Reply;
 import net.fabricmc.fabric.api.networking.v1.*;
@@ -24,6 +25,9 @@ public class YandereStalker implements ModInitializer {
 
     @Override public void onInitialize() {
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> Controls.register(dispatcher,directors::get));
+        PayloadTypeRegistry.clientboundPlay().register(Look.TYPE,Look.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(Look.TYPE,Look.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(Look.TYPE,(look,ctx) -> directors.get(ctx.server()).look(ctx.player(),look));
         PayloadTypeRegistry.clientboundPlay().register(Appearance.TYPE,Appearance.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Reply.TYPE,Reply.CODEC);

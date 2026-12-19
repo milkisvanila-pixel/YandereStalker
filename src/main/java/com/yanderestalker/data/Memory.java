@@ -21,6 +21,8 @@ public final class Memory extends SavedData {
         public boolean hidden, dead;
         public String dimension="", name="Яндере", task="follow", homeDimension="";
         public int x,y,z,hx,hy,hz,stage,progression, horror=1;
+        public String pixels="";
+        public boolean slim;
         public String ownerName="";
     }
 

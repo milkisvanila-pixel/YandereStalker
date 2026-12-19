@@ -1,5 +1,6 @@
 package com.yanderestalker;
 
+import com.yanderestalker.network.Look;
 import com.yanderestalker.entity.StalkerEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -219,7 +220,21 @@ final class Director {
         state = memory.state;
     }
 
+    private int lastLook=-100;
+    void look(ServerPlayer p,Look look) {
+        if(!p.getUUID().equals(state.selection.favorite()) || server.getTickCount()-lastLook<40
+            || look.pixels().length!=16384 || !look.name().matches("[\\p{L}0-9 _-]{1,24}") || look.name().isBlank()) return;
+        lastLook=server.getTickCount();
+        state.skin=3;
+        state.pixels=Base64.getEncoder().encodeToString(look.pixels());
+        state.name=look.name().strip(); state.slim=look.slim();
+        memory.setDirty();
+        server.getPlayerList().getPlayers().forEach(this::sync);
+    }
+
     void sync(ServerPlayer p) {
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,
+            new Look(state.name,state.slim,Base64.getDecoder().decode(state.pixels)));
         int visible = p.getUUID().equals(state.selection.favorite()) ? state.skin : -1;
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Appearance(visible));
     }
@@ -377,9 +392,10 @@ final class Director {
 
     private int skin(ServerPlayer p, int index) {
         if (!p.getUUID().equals(state.selection.favorite())) return 0;
+        state.pixels=""; state.name="Яндере"; state.slim=false;
         state.skin = index;
         memory.setDirty();
-        sync(p);
+        server.getPlayerList().getPlayers().forEach(this::sync);
         p.sendSystemMessage(Component.literal("Облик изменён."));
         return 1;
     }
@@ -583,6 +599,8 @@ final class Director {
     private void companion(ServerPlayer p) {
         focus=p;
         if(actor==null) return;
+        if(state.pixels.isEmpty()) { if(actor.hasCustomName()) actor.setCustomName(null); }
+        else if(!actor.hasCustomName() || !actor.getName().getString().equals(state.name)) actor.setCustomName(Component.literal(state.name));
         actor.equip();
         if(actor.isRemoved() || !actor.isAlive()) { unloaded(actor); return; }
         if(p==null || !p.isAlive() || p.isSpectator()) {

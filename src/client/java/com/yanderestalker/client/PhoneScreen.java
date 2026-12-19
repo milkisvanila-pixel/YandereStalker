@@ -66,7 +66,8 @@ final class PhoneScreen extends Screen {
     }
 
     private void act(int id) {
-        if(id==-1) onClose();
+        if(id==99) minecraft.gui.setScreen(new Wardrobe(this));
+        else if(id==-1) onClose();
         else if(id!=7) send(id,"");
         else if(!message.getValue().isBlank()) send(7,message.getValue());
     }
@@ -80,7 +81,7 @@ final class PhoneScreen extends Screen {
         }
         @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta) {
             int x=getX(),y=getY(),w=getWidth(),h=getHeight(),mid=x+w/2;
-            boolean selected=page==2 && action>=10 && StalkerClient.skin==action-10;
+            boolean selected=page==2 && action>=10 && action<=12 && StalkerClient.skin==action-10;
             boolean hot=isHoveredOrFocused();
             panel(g,x,y,w,h,hot ? WHITE : selected ? PINK : 0xff514460);
             panel(g,x+1,y+1,w-2,h-2,hot ? 0xff4b3959 : selected ? 0xff593347 : 0xff30293f);
@@ -88,7 +89,7 @@ final class PhoneScreen extends Screen {
             if(page==0 && action>0) {
                 PhoneIcons.draw(g,action-1,mid-9,y+8,TINT[action-1]);
                 baseline=y+31;
-            } else if(page==2 && action>=10) {
+            } else if(page==2 && action>=10 && action<=12) {
                 doll(g,action-10,mid,y+9);
                 baseline=y+h-16;
             }
@@ -146,7 +147,8 @@ final class PhoneScreen extends Screen {
         } else if(page==0) {
             for(int i=0;i<6;i++) tile(TITLES[i+1],-98+100*(i%2),-66+49*(i/2),96,45,i+1);
         } else if(page==2) {
-            for(int i=0;i<3;i++) tile(StalkerClient.skin==i?"Выбран":"Облик "+(i+1),-98+i*66,-60,62,126,10+i);
+            for(int i=0;i<3;i++) tile(StalkerClient.skin==i?"Выбран":"Облик "+(i+1),-98+i*66,-64,62,118,10+i);
+            tile("Свой PNG • примерочная",-97,58,194,20,99);
         } else if(page==1) {
             String draft=message==null?"":message.getValue();
             message=addRenderableWidget(new EditBox(font,width/2-98,height/2+53,128,20,Component.literal("Ответ")));
@@ -190,7 +192,7 @@ final class PhoneScreen extends Screen {
         g.fill(x+83,y-103,x+90,y-100,PINK);
         g.centeredText(font,title,x,y-94,WHITE);
         if(page==0) g.centeredText(font,content,x,y-80,PINK);
-        else if(page==2) g.centeredText(font,"Только ты видишь этот облик",x,y-77,PINK);
+        else if(page==2) g.centeredText(font,"Встроенные • только для тебя",x,y-77,PINK);
         else {
             int end=lines.size()-scroll, start=Math.max(0,end-capacity());
             for(int i=start;i<end;i++) {
