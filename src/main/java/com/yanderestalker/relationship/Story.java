@@ -22,8 +22,9 @@ public final class Story {
         p.connection.send(new ClientboundSoundPacket(SoundEvents.NOTE_BLOCK_BELL,SoundSource.PLAYERS,
             p.getX(),p.getY(),p.getZ(),.5F,.75F,p.getRandom().nextLong()));
     }
+    public void rememberAnswer(String text) { append(messages,"Он › "+text); }
     public void say(ServerPlayer p,String text) {
-        append(messages,"Он › "+text);
+        rememberAnswer(text);
         p.sendSystemMessage(Component.literal("♥ "+text));
         bell(p);
     }
@@ -64,24 +65,24 @@ public final class Story {
         say(p,"Спасибо. Я это запомню.");
     }
 
-    public void reply(ServerPlayer p,Bond bond,String text) {
+    public String reply(Bond bond,String text) {
         append(messages,"Ты › "+text);
         if (Keywords.rejects(text)) {
             bond.refusals=Math.min(3,bond.refusals+1);
             bond.adjust(3,-8,10,12);
-            say(p,switch(bond.refusals) {
+            note("Отказ • "+bond.refusals);
+            return switch(bond.refusals) {
                 case 1 -> "Хорошо. Давай поговорим чуть позже.";
                 case 2 -> "Зачем ты закрываешь дверь? Я всё равно жду.";
                 default -> "Теперь не оборачивайся.";
-            });
-            note("Отказ • "+bond.refusals);
+            };
         } else if (Keywords.kind(text,true)) {
             bond.refusals=Math.max(0,bond.refusals-1);
             bond.reassure(3);
-            say(p,Keywords.asksWhere(text)?"Совсем близко.":"Мне нравится, когда ты так говоришь.");
+            return Keywords.asksWhere(text)?"Совсем близко.":"Мне нравится, когда ты так говоришь.";
         } else {
             bond.ignored=0;
-            say(p,"Я слушаю.");
+            return "Я слушаю.";
         }
     }
 

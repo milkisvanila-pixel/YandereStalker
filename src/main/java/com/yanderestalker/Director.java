@@ -11,6 +11,7 @@ import com.yanderestalker.ai.Watch;
 import java.util.*;
 import com.yanderestalker.data.Memory;
 import com.yanderestalker.chat.Keywords;
+import com.yanderestalker.chat.PhoneAI;
 import com.yanderestalker.gifts.Gifts;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.LivingEntity;
@@ -81,11 +82,14 @@ final class Director {
         return true;
     }
 
+    private final Optional<PhoneAI> ai;
+    private boolean waiting;
     private final Memory memory;
     private final Memory.State state;
     private final MinecraftServer server;
     Director(MinecraftServer server) {
         this.server = server;
+        ai = PhoneAI.load(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir());
         memory = server.overworld().getDataStorage().computeIfAbsent(Memory.TYPE);
         state = memory.state;
     }
@@ -113,9 +117,13 @@ final class Director {
         } else if (page==7) {
             page=1;
             var text=input.text().strip().replaceAll("[\\p{Cntrl}§]","");
-            if (!text.isBlank() && text.length()<=100 && now-lastReply>=160) {
+            if (!waiting && !text.isBlank() && text.length()<=100 && now-lastReply>=160) {
                 lastReply=now;
-                story.reply(p,state.bond,text);
+                String fallback=story.reply(state.bond,text);
+                var owner=server.getSingleplayerProfile();
+                if (ai.isPresent() && owner!=null && p.getUUID().equals(owner.id()) && !Keywords.rejects(text))
+                    generate(p,text,fallback,ai.get());
+                else story.say(p,fallback);
                 memory.setDirty();
             } else {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,
@@ -128,7 +136,7 @@ final class Director {
         }
         if (page<0 || page>6) return;
         String body=switch(page) {
-            case 1 -> String.join("\n",story.messages);
+            case 1 -> String.join("\n",story.messages)+(waiting ? "\nПечатает…" : "");
             case 2 -> "";
             case 3 -> story.status(state.bond);
             case 4 -> story.quest();
@@ -137,6 +145,29 @@ final class Director {
             default -> "На связи • Твой сталкер";
         };
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Reply(page,body));
+    }
+
+    private void generate(ServerPlayer p,String text,String fallback,PhoneAI bot) {
+        UUID id=p.getUUID();
+        String context="Настроение: "+state.bond.mood()+". "+(near(p,10)?"Ты рядом.":"Ты вдали.")+
+            (p.level().isDarkOutside()?" Сейчас темно.":" Сейчас светло.")+" Задание: "+state.story.quest();
+        waiting=true;
+        bot.ask(text,context).thenAccept(answer -> server.execute(() -> {
+            waiting=false;
+            if (!id.equals(state.selection.favorite())) return;
+            boolean local=answer.isBlank();
+            String line=local ? fallback : answer;
+            if (!local) bot.remember(text,line);
+            var current=server.getPlayerList().getPlayer(id);
+            if (current==null) state.story.rememberAnswer(line);
+            else {
+                state.story.say(current,line);
+                var body=String.join("\n",state.story.messages)+(local?"\nНет связи с ИИ • локальный ответ":"");
+                net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(current,
+                    new com.yanderestalker.network.Reply(-2,body));
+            }
+            memory.setDirty();
+        }));
     }
 
     void building(ServerPlayer p) {

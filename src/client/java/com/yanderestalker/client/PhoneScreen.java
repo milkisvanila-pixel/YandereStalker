@@ -36,6 +36,15 @@ final class PhoneScreen extends Screen {
         });
         ClientPlayNetworking.registerGlobalReceiver(Reply.TYPE,(packet,ctx) -> {
             var gui=ctx.client().gui;
+            if (packet.action()==-2) {
+                if (gui.screen() instanceof PhoneScreen phone && phone.page==1) {
+                    var refreshed=new PhoneScreen(new Reply(1,packet.text()));
+                    String draft=phone.message.getValue();
+                    gui.setScreen(refreshed);
+                    refreshed.message.setValue(draft);
+                }
+                return;
+            }
             if (packet.action()==-1) {
                 if (gui.screen() instanceof PhoneScreen phone) phone.warning=packet.text();
                 return;
