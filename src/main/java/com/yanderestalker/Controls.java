@@ -24,9 +24,9 @@ final class Controls {
         for(String key:"heartbeat whisper knock".split(" ")) add(root,"event trigger "+key,find);
         for(String name:"stone oak_log coal_ore iron_ore gold_ore diamond_ore".split(" ")) add(root,"task mine "+name+" #6",find);
         for(String name:"oak_planks stick torch bread".split(" ")) add(root,"task craft "+name+" #6",find);
-        for(String name:"house bridge light".split(" ")) add(root,"task build "+name,find);
+        for(String name:"house bridge light riverside".split(" ")) add(root,"task build "+name,find);
         for(String name:"zombie skeleton spider creeper enderman ender_dragon".split(" ")) add(root,"task attack "+name,find);
-        for(String name:"confirm farm cook smelt".split(" ")) add(root,"task "+name,find);
+        for(String name:"confirm farm plant cook smelt".split(" ")) add(root,"task "+name,find);
         for(String name:"enable disable test status usage debug".split(" ")) add(root,"ai "+name,find);
         root.then(literal("ai").then(literal("ask").then(argument("message",StringArgumentType.greedyString()).executes(ctx -> {
             var src=ctx.getSource();

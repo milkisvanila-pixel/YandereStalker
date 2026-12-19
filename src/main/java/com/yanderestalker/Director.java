@@ -33,6 +33,7 @@ final class Director {
                 if(!p.getUUID().equals(confirmReset) || server.getTickCount()>resetUntil) return "Сначала /yandere reset";
                 if(actor!=null) actor.discard();
                 actor=null; memory.actor=null; memory.state=state=new Memory.State();
+                ai.ifPresent(PhoneAI::clear);
                 confirmReset=null; observed.clear(); delay=20; hugging=0; threat=null;
                 server.getPlayerList().getPlayers().forEach(this::sync);
                 return "Состояние сброшено.";
@@ -115,7 +116,7 @@ final class Director {
     }
 
     private String order(ServerPlayer p,String action) {
-        if(hugging>0 || actor!=null && actor.isSleeping()) return "Сначала закончим объятие.";
+        if(hugging>0 || actor!=null && actor.isSleeping()) return "Сначала закончим жест или сон.";
         if(action.equals("home") && !state.homeDimension.equals(p.level().dimension().identifier().toString()))
             return "Сначала отметь дом в этом измерении.";
         if(Jobs.VERBS.contains(action)) return state.jobs.propose(List.of(action));
@@ -312,6 +313,7 @@ final class Director {
         int now=server.getTickCount();
         if (now-lastRequest<3) return;
         lastRequest=now;
+        state.bond.ignored=0;
         var story=state.story;
         int page=input.action();
         if(page==20) page=1;
@@ -558,16 +560,29 @@ final class Director {
     private void panel(ServerPlayer p,int page,String text) {
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Reply(page,text));
     }
+    private String taskName() {
+        return switch(state.task) {
+            case "work" -> "работа "+state.jobs.queue;
+            case "defend" -> "защита";
+            case "home" -> "иду домой";
+            case "wait" -> "жду здесь";
+            default -> "иду с тобой";
+        };
+    }
     private void menu(ServerPlayer p,int id) {
         if(!near(p,5) || !p.hasLineOfSight(actor)) { panel(p,-1,"Подойди ближе."); return; }
-        String status=state.name+" • "+state.bond.mood()+"\n"+Journey.STEPS[state.progression];
+        state.bond.ignored=0;
+        String status=state.name+" • "+switch(state.bond.mood()) {
+            case CALM -> "спокоен"; case CARING -> "заботлив"; case JEALOUS -> "ревнует";
+            case OFFENDED -> "обижен"; case OBSESSED -> "одержим"; case AGGRESSIVE -> "злится";
+        }+"\n"+Journey.STEPS[state.progression];
         switch(id) {
             case 19 -> panel(p,7,status);
             case 21 -> panel(p,8,"Вместе • доверие "+state.bond.trust);
-            case 22 -> panel(p,9,state.jobs.pending.isEmpty()?"Сейчас • "+state.task+state.jobs.queue:"План • "+state.jobs.pending);
+            case 22 -> panel(p,9,state.jobs.pending.isEmpty()?"Сейчас • "+taskName():state.jobs.describe());
             case 23 -> actor.open(p);
             case 24 -> panel(p,10,"Здоровье "+(int)actor.getHealth()+" / "+(int)actor.getMaxHealth()+" • еда "+actor.hunger+
-                "\n"+status+"\nЗанятие • "+state.task+"\nЭффекты • "+actor.getActiveEffects()+"\n"+state.story.status(state.bond)+
+                "\n"+status+"\nЗанятие • "+taskName()+"\nЭффекты • "+actor.getActiveEffects()+"\n"+state.story.status(state.bond)+
                 "\nРюкзак • четвёртый ряд — панель, пятый — шлем, корпус, ноги, обувь, вторая рука, запасы.");
             case 25 -> panel(p,7,setHome(p));
             default -> {
@@ -728,7 +743,7 @@ final class Director {
             return;
         }
         if(state.task.equals("home")) {
-            if(state.homeDimension.equals(state.dimension)) {
+            if(state.homeDimension.equals(p.level().dimension().identifier().toString())) {
                 if(actor.blockPosition().closerThan(new BlockPos(state.hx,state.hy,state.hz),3)) state.task="wait";
                 else actor.getNavigation().moveTo(state.hx+.5,state.hy,state.hz+.5,1.05);
             }
@@ -783,7 +798,8 @@ final class Director {
                 delay=1;
             }
             asleep=loved.isSleeping();
-            state.bond.ignored++;
+            if(hugging>0 || waiting || actor!=null && actor.isSleeping()) state.bond.ignored=0;
+            else state.bond.ignored++;
             state.story.second(loved,state.bond,near(loved,6));
             state.ownerName=loved.getScoreboardName();
             if(state.story.seconds%10==0) {
@@ -795,7 +811,7 @@ final class Director {
                 loved.level().playSound(null,loved.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,net.minecraft.sounds.SoundSource.HOSTILE,.6F,.6F);
                 loved.level().sendParticles(ParticleTypes.ASH,loved.getX(),loved.getY()+1,loved.getZ(),50,2,1,2,.02);
             }
-            if (state.bond.ignored%20==0) {
+            if (state.bond.ignored>0 && state.bond.ignored%20==0) {
                 boolean company = loved.level().players().stream().anyMatch(other -> other!=loved && !other.isSpectator() && other.distanceTo(loved)<5);
                 state.bond.adjust(0,0,company ? 6 : -4,-2);
                 if (company && state.bond.jealousy>=45 && state.bond.ignored%60==0)

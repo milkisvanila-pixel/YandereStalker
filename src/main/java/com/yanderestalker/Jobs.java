@@ -12,16 +12,22 @@ import java.util.*;
 
 /** Only these verbs cross the boundary from a proposed plan into the simulation. */
 public final class Jobs {
-    public static final List<String> VERBS=List.of("wood","stone","coal","iron","gold","diamond","farm","planks","sticks","torch","bread","hut","bridge","light","cook","smelt");
+    public static final List<String> VERBS=List.of("wood","stone","coal","iron","gold","diamond","farm","planks","sticks","torch","bread","hut","riverside","bridge","light","cook","smelt","plant");
     public final List<String> pending=new ArrayList<>(), queue=new ArrayList<>();
     private int index,stall,x,y,z;
     private String dimension="";
     private boolean started;
     public void clear() { pending.clear(); queue.clear(); index=stall=0; started=false; }
+    public String describe() {
+        if(pending.isEmpty()) return "Нет нового плана";
+        if(pending.contains("hut") || pending.contains("riverside")) return "Дом 5×5 • 71 доска, рубка дубов • "+pending;
+        if(pending.contains("bridge")) return "Мост на юг • 6 досок • "+pending;
+        return "План • "+pending;
+    }
     public String propose(List<String> actions) {
         if(actions.isEmpty() || actions.size()>6 || !VERBS.containsAll(actions)) return "Не знаю такого плана.";
         pending.clear(); pending.addAll(actions);
-        return String.join(" → ",pending)+" • подтверди в ПКМ → Поручения";
+        return describe()+" • подтверди в ПКМ → Поручения";
     }
     public String confirm(ServerPlayer p) {
         if(pending.isEmpty()) return "Нет нового плана.";
@@ -32,6 +38,8 @@ public final class Jobs {
     }
     public static String local(String input) {
         String t=input.toLowerCase(Locale.ROOT);
+        if(t.contains("ферм") || t.contains("посад")) return "plant";
+        if(t.contains("дом") && (t.contains("рек") || t.contains("воды"))) return "riverside";
         if(t.contains("мост")) return "bridge";
         if(t.contains("постро") || t.contains("домик")) return "hut";
         if(t.contains("дерев") || t.contains("дуб")) return "wood";
@@ -90,7 +98,29 @@ public final class Jobs {
         if(!w.dimension().identifier().toString().equals(dimension) || ++stall>50) return finish("Путь недоступен. Я остановился.");
         String key=queue.getFirst();
         switch(key) {
-            case "hut","bridge","light": return build(p,a,key);
+            case "hut","riverside","bridge","light": return build(p,a,key);
+            case "plant": {
+                if(a.bag.countItem(Items.WHEAT_SEEDS)==0) return finish("Нужны семена пшеницы.");
+                var base=a.blockPosition();
+                var soil=BlockPos.betweenClosedStream(base.offset(-6,-1,-6),base.offset(6,-1,6))
+                    .filter(q -> allowed(p,q) && allowed(p,q.above()) && w.isEmptyBlock(q.above()))
+                    .filter(q -> {var b=w.getBlockState(q);return b.is(Blocks.FARMLAND) || b.is(Blocks.DIRT) || b.is(Blocks.GRASS_BLOCK);})
+                    .map(BlockPos::immutable).min(Comparator.comparingDouble(base::distSqr)).orElse(null);
+                if(soil==null) return finish("Не нашёл грядку.");
+                if(!reach(a,soil)) return "";
+                if(!w.getBlockState(soil).is(Blocks.FARMLAND)) {
+                    int hoe=-1;
+                    for(int i=0;i<36;i++) if(a.bag.getItem(i).is(net.minecraft.tags.ItemTags.HOES)) hoe=i;
+                    if(hoe<0) return finish("Нужна мотыга.");
+                    a.hand(hoe);
+                    if(!w.setBlock(soil,Blocks.FARMLAND.defaultBlockState(),3)) return finish("Не получилось вспахать.");
+                    a.getMainHandItem().hurtAndBreak(1,a,EquipmentSlot.MAINHAND);
+                }
+                if(!Blocks.WHEAT.defaultBlockState().canSurvive(w,soil.above()) ||
+                    !w.setBlock(soil.above(),Blocks.WHEAT.defaultBlockState(),3)) return finish("Нужно больше света.");
+                a.bag.removeItemType(Items.WHEAT_SEEDS,1);
+                return finish("");
+            }
             case "planks": return craft(a,w,Items.OAK_LOG,1,Items.OAK_PLANKS,4);
             case "sticks": return craft(a,w,Items.OAK_PLANKS,2,Items.STICK,4);
             case "torch": return craft(a,w,Items.COAL,1,Items.TORCH,4);
@@ -115,10 +145,20 @@ public final class Jobs {
             case "farm" -> Blocks.WHEAT; default -> null;
         };
         if(block==null) return finish("Неизвестная цель.");
+        return gather(p,a,block,false);
+    }
+
+    private String gather(ServerPlayer p,StalkerEntity a,Block block,boolean building) {
+        var w=p.level();
         var pos=find(w,a,block,10);
         if(pos==null || !allowed(p,pos)) return finish("Нет доступной цели • "+block);
         if(!reach(a,pos)) return "";
         var state=w.getBlockState(pos);
+        var hit=w.clip(new net.minecraft.world.level.ClipContext(a.getEyePosition(),net.minecraft.world.phys.Vec3.atCenterOf(pos),
+            net.minecraft.world.level.ClipContext.Block.COLLIDER,net.minecraft.world.level.ClipContext.Fluid.NONE,a));
+        if(hit.getType()!=net.minecraft.world.phys.HitResult.Type.MISS && !hit.getBlockPos().equals(pos)) return finish("Между мной и целью стена.");
+        if(building && BlockPos.betweenClosedStream(pos.offset(-2,0,-2),pos.offset(2,6,2))
+            .noneMatch(q -> w.getBlockState(q).is(Blocks.OAK_LEAVES))) return finish("Не вижу дуб с листвой. Дай мне доски.");
         if(pos.equals(a.blockPosition().below()) || pos.equals(p.blockPosition().below())) return finish("Не буду копать под ногами.");
         for(var dir:net.minecraft.core.Direction.values())
             if(w.getFluidState(pos.relative(dir)).is(net.minecraft.tags.FluidTags.LAVA)) return finish("Рядом лава!");
@@ -141,6 +181,7 @@ public final class Jobs {
         }
         drops.forEach(s -> store(a,w,s));
         a.swingForAttack(net.minecraft.world.InteractionHand.MAIN_HAND);
+        if(building) { stall=0; return ""; }
         return finish("");
     }
 
@@ -157,8 +198,24 @@ public final class Jobs {
     private String build(ServerPlayer p,StalkerEntity a,String key) {
         var w=p.level();
         boolean bridge=key.equals("bridge"),light=key.equals("light");
+        boolean river=key.equals("riverside");
+        if(river) key="hut";
         if(!started) {
             var origin=p.blockPosition().south(light?2:bridge?1:5).below(bridge?1:0);
+            if(key.equals("hut")) {
+                BlockPos site=null;
+                for(int[] offset:new int[][]{{0,5},{5,0},{-5,0},{0,-5},{6,6},{-6,-6},{-6,6},{6,-6}}) {
+                    var q=p.blockPosition().offset(offset[0],0,offset[1]);
+                    if(river && BlockPos.betweenClosedStream(q.offset(-5,-1,-5),q.offset(5,-1,5))
+                        .noneMatch(v -> allowed(p,v) && w.getBlockState(v).is(Blocks.WATER))) continue;
+                    if(BlockPos.betweenClosedStream(q.offset(-2,0,-2),q.offset(2,3,2))
+                        .allMatch(v -> allowed(p,v) && w.isEmptyBlock(v) && (v.getY()!=q.getY() || w.getBlockState(v.below()).isSolidRender()))) {
+                        site=q; break;
+                    }
+                }
+                if(site==null) return finish(river?"Не вижу ровного берега 5×5.":"Нужна площадка 5×5.");
+                origin=site;
+            }
             x=origin.getX(); y=origin.getY(); z=origin.getZ();
             for(var pos:blueprint(key,origin)) {
                 if(!allowed(p,pos) || !w.isEmptyBlock(pos) || !bridge && pos.getY()==y && !w.getBlockState(pos.below()).isSolidRender())
@@ -173,6 +230,7 @@ public final class Jobs {
         if(!light && a.bag.countItem(Items.OAK_PLANKS)<need && a.bag.countItem(Items.OAK_LOG)>0) {
             a.bag.removeItemType(Items.OAK_LOG,1); store(a,w,new ItemStack(Items.OAK_PLANKS,4)); return "";
         }
+        if(key.equals("hut") && a.bag.countItem(Items.OAK_PLANKS)<need) return gather(p,a,Blocks.OAK_LOG,true);
         if(a.bag.countItem(block.asItem())<need) return finish("Нужно ещё "+(need-a.bag.countItem(block.asItem()))+" × "+block.asItem());
         if(!allowed(p,pos) || !w.isEmptyBlock(pos)) return finish("Место занято. Не буду ломать.");
         if(!reach(a,pos)) return "";

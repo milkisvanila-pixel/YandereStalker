@@ -88,6 +88,7 @@ public final class PhoneAI {
         obj.addProperty("role",role); obj.addProperty("content",text);
         return obj;
     }
+    public void clear() { recent.clear(); }
     public void remember(String question,String answer) {
         recent.add(message("user",question)); recent.add(message("assistant",answer));
         while(recent.size()>6) recent.removeFirst();
