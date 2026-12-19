@@ -18,6 +18,91 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 
 final class Director {
+    private UUID confirmReset;
+    private int resetUntil;
+
+    String debug(ServerPlayer p,String action) {
+        String[] words=action.split(" ");
+        memory.setDirty();
+        switch(action) {
+            case "reset": confirmReset=p.getUUID(); resetUntil=server.getTickCount()+300;
+                return "Сброс удалит спутника, вещи и отношения. В течение 15 с введи /yandere reset confirm";
+            case "reset confirm":
+                if(!p.getUUID().equals(confirmReset) || server.getTickCount()>resetUntil) return "Сначала /yandere reset";
+                if(actor!=null) actor.discard();
+                actor=null; memory.actor=null; memory.state=state=new Memory.State();
+                confirmReset=null; observed.clear(); delay=20; hugging=0; threat=null;
+                server.getPlayerList().getPlayers().forEach(this::sync);
+                return "Состояние сброшено.";
+            case "locate": snapshot(); return state.identity==null?"Пока не появлялся":state.identity+" • "+state.dimension+
+                " "+state.x+" "+state.y+" "+state.z+(state.dead?" • погиб":state.hidden?" • скрыт":actor==null?" • выгружен":"");
+            case "spawn": if(state.identity!=null || actor!=null) return "Уже существует. Используй /yandere summon";
+            case "summon": return summon(p)?"Рядом. "+state.identity:"Нет свободного места или нужен revive";
+            case "despawn": snapshot(); state.hidden=true; if(actor!=null) actor.discard(); actor=null; return "Скрыт до summon.";
+            case "revive":
+                if(!state.dead) return "Он жив.";
+                if(actor!=null) actor.discard();
+                actor=null; state.dead=false;
+                if(!summon(p)) { state.dead=true; return "Нет места."; }
+            case "heal": if(actor==null) return "Сначала summon";
+                actor.setHealth(actor.getMaxHealth()); actor.hunger=20; actor.removeAllEffects(); return "Здоровье восстановлено.";
+            case "inventory": if(!near(p,7)) return "Подойди ближе."; actor.open(p); return "Инвентарь открыт";
+            case "horror enable": state.horror=1; return "Хоррор включён.";
+            case "horror disable": case "event stop": state.horror=0; return "Хоррор выключен.";
+            case "event list": return "heartbeat, whisper, knock";
+            case "skip cooldowns": state.selection.clearTimers(); nextHug=0; delay=0; lastReply=-200; return "Задержки сброшены.";
+            case "progression list": return String.join(" → ",Journey.STEPS);
+        }
+        if(action.startsWith("progression ")) {
+            state.progression=Math.clamp(words[1].equals("next")?state.progression+1:Integer.parseInt(words[2])-1,0,16);
+            return Journey.STEPS[state.progression];
+        }
+        if(state.selection.favorite()!=null && !p.getUUID().equals(state.selection.favorite())) return "Уже выбрал другого игрока.";
+        if(action.startsWith("emotion ")) {
+            state.bond.set(words[2],Integer.parseInt(words[3]));
+            return state.story.status(state.bond);
+        }
+        if(action.startsWith("stage ") || action.equals("relationship max") || action.equals("skip intro")) {
+            int value=action.equals("relationship max") ? 6 : action.equals("skip intro") ? 3 :
+                words[1].equals("set") ? Integer.parseInt(words[2]) : state.stage+(words[1].equals("next")?1:-1);
+            state.stage=Math.clamp(value,0,6);
+            state.selection.bind(p.getUUID()); sync(p);
+            state.story.unlocked=true;
+            state.story.visits=2;
+            state.bond=new com.yanderestalker.relationship.Bond();
+            state.bond.trust=state.bond.attachment=state.stage*100/6;
+            if(!state.dead) summon(p);
+            return "Этап "+state.stage+" • "+state.story.status(state.bond);
+        }
+        if(state.selection.favorite()==null) return "Сначала /yandere skip intro";
+        if(action.equals("home")) return setHome(p);
+        if(action.startsWith("task ")) return order(p,words[1]);
+        return "Неизвестное действие";
+    }
+
+    private String setHome(ServerPlayer p) {
+        var pos=p.blockPosition();
+        state.hx=pos.getX();state.hy=pos.getY();state.hz=pos.getZ();
+        state.homeDimension=p.level().dimension().identifier().toString();
+        state.story.note("Дом • "+pos.toShortString());
+        memory.setDirty();
+        return "Наш дом • "+pos.toShortString();
+    }
+
+    private String order(ServerPlayer p,String action) {
+        if(hugging>0) return "Сначала закончим объятие.";
+        if(action.equals("home") && !state.homeDimension.equals(p.level().dimension().identifier().toString()))
+            return "Сначала отметь дом в этом измерении.";
+        state.task=action.equals("cancel")?"wait":action;
+        if(actor!=null) actor.getNavigation().stop();
+        memory.setDirty();
+        return switch(state.task) {
+            case "follow" -> "Иду с тобой.";
+            case "home" -> "Возвращаюсь домой.";
+            case "defend" -> "Я прикрою тебя.";
+            default -> "Подожду здесь.";
+        };
+    }
     private StalkerEntity actor;
 
     private final Random random = new Random();
@@ -85,7 +170,7 @@ final class Director {
     private final Optional<PhoneAI> ai;
     private boolean waiting;
     private final Memory memory;
-    private final Memory.State state;
+    private Memory.State state;
     private final MinecraftServer server;
     Director(MinecraftServer server) {
         this.server = server;
@@ -261,6 +346,122 @@ final class Director {
         else if (near(p,20) && victim instanceof Mob mob && mob.getTarget()==actor) signal(p,"protect",30,6);
     }
 
+    void snapshot() {
+        if (actor==null || state.selection.favorite()==null) return;
+        state.identity=actor.getUUID();
+        state.dimension=actor.level().dimension().identifier().toString();
+        state.x=actor.blockPosition().getX();
+        state.y=actor.blockPosition().getY();
+        state.z=actor.blockPosition().getZ();
+        if (actor.getHealth()>0) {
+            var out=net.minecraft.world.level.storage.TagValueOutput.createWithContext(
+                net.minecraft.util.ProblemReporter.DISCARDING,server.registryAccess());
+            actor.saveWithoutId(out);
+            memory.actor=out.buildResult();
+        } else state.dead=true;
+        memory.setDirty();
+    }
+
+    void unloaded(StalkerEntity old) {
+        if (old!=actor) return;
+        snapshot();
+        actor=null;
+        hugging=0;
+        threat=null;
+    }
+
+    private StalkerEntity create(net.minecraft.server.level.ServerLevel level) {
+        var next=YandereStalker.STALKER.create(level,EntitySpawnReason.EVENT);
+        if(next==null) return null;
+        if(memory.actor!=null) next.load(net.minecraft.world.level.storage.TagValueInput.create(
+            net.minecraft.util.ProblemReporter.DISCARDING,server.registryAccess(),memory.actor.copy()));
+        if(state.identity!=null) next.setUUID(state.identity);
+        return next;
+    }
+
+    private boolean restore() {
+        if (state.identity==null || memory.actor==null) return false;
+        for(var level:server.getAllLevels()) {
+            if(!level.dimension().identifier().toString().equals(state.dimension)
+                    || !level.isPositionEntityTicking(new BlockPos(state.x,state.y,state.z))) continue;
+            var next=create(level);
+            if(next!=null && level.addFreshEntity(next)) { actor=next; return true; }
+        }
+        return false;
+    }
+
+    private boolean summon(ServerPlayer p) {
+        if(state.dead) return false;
+        state.hidden=false;
+        if(actor!=null && actor.isAlive() && near(p,4)) return true;
+        if(actor!=null) { snapshot(); actor.discard(); actor=null; }
+        if(!spawn(p)) return false;
+        focus=p;
+        watch=new Watch(true);
+        remaining=50;
+        state.identity=actor.getUUID();
+        snapshot();
+        return true;
+    }
+
+    private void companion(ServerPlayer p) {
+        focus=p;
+        if(actor==null) return;
+        actor.equip();
+        if(actor.isRemoved() || !actor.isAlive()) { unloaded(actor); return; }
+        if(p==null || !p.isAlive() || p.isSpectator()) {
+            actor.getNavigation().stop();
+            if(hugging>0) endHug();
+            return;
+        }
+        if(!near(p,48) && (state.task.equals("follow") || state.task.equals("defend"))) {
+            if(server.getTickCount()%40==0) summon(p);
+            return;
+        }
+        if(p.level()!=actor.level()) return;
+        if(state.story.visits==0) {
+            state.story.visits=1;
+            state.story.say(p,"Я больше не буду исчезать. Теперь я рядом.");
+        }
+        if(state.story.seconds>=30 && near(p,12)) state.story.visits=Math.max(2,state.story.visits);
+        if(server.getTickCount()%100==0) snapshot();
+        if(server.getTickCount()%1200==0) actor.hunger=Math.max(0,actor.hunger-1);
+        if(actor.hunger<16 || actor.getHealth()<actor.getMaxHealth()-4) {
+            for(int i=0;i<36;i++) {
+                var item=actor.bag.getItem(i);
+                var food=item.get(net.minecraft.core.component.DataComponents.FOOD);
+                if(food!=null && food.nutrition()>0) {
+                    actor.hunger=Math.min(20,actor.hunger+food.nutrition());
+                    actor.heal(food.nutrition());
+                    item.shrink(1);
+                    actor.playSound(SoundEvents.PLAYER_BURP,0.3f,1);
+                    break;
+                }
+            }
+        }
+        if(near(p,10)) actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,p.getEyePosition());
+        if(hugging>0) {
+            if(!near(p,3) || --hugging==0) endHug();
+            else {
+                actor.getNavigation().stop();
+                p.level().sendParticles(ParticleTypes.HEART,actor.getX(),actor.getY()+2,actor.getZ(),1,.2,.1,.2,0);
+            }
+            return;
+        }
+        if(actor.isSleeping()) { if(!p.isSleeping()) actor.stopSleeping(); else return; }
+        if(state.task.equals("wait")) { actor.getNavigation().stop(); return; }
+        if(near(p,16) && protect()) return;
+        if(state.task.equals("home")) {
+            if(state.homeDimension.equals(state.dimension)) {
+                if(actor.blockPosition().closerThan(new BlockPos(state.hx,state.hy,state.hz),3)) state.task="wait";
+                else actor.getNavigation().moveTo(state.hx+.5,state.hy,state.hz+.5,1.05);
+            }
+            return;
+        }
+        if(!near(p,3)) actor.getNavigation().moveTo(p,1.1);
+        else actor.getNavigation().stop();
+    }
+
     void tick(MinecraftServer server) {
         if (server.getTickCount() % 10 != 0) return;
         var online = server.getPlayerList().getPlayers().stream()
@@ -268,6 +469,7 @@ final class Director {
         if (state.selection.decide()) {
             memory.setDirty();
             var chosen = server.getPlayerList().getPlayer(state.selection.favorite());
+            snapshot();
             if (chosen != null) sync(chosen);
             if (chosen != null) chosen.sendSystemMessage(Component.literal("Теперь я вижу только тебя."));
         }
@@ -283,7 +485,7 @@ final class Director {
             state.bond.ignored++;
             state.story.second(loved,state.bond,near(loved,6));
             if (state.bond.ignored>=180 || state.bond.refusals>1) delay=Math.min(delay,10);
-            if (state.bond.refusals>=3 && state.story.seconds%35==0) {
+            if (state.horror>0 && state.bond.refusals>=3 && state.story.seconds%35==0) {
                 loved.level().playSound(null,loved.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,net.minecraft.sounds.SoundSource.HOSTILE,.6F,.6F);
                 loved.level().sendParticles(ParticleTypes.ASH,loved.getX(),loved.getY()+1,loved.getZ(),50,2,1,2,.02);
             }
@@ -295,40 +497,29 @@ final class Director {
             }
             memory.setDirty();
         }
+        if(state.hidden || state.dead) return;
+        if(actor==null && state.identity!=null && state.selection.favorite()!=null) restore();
+        if(state.selection.favorite()!=null) {
+            var p=online.isEmpty()?null:online.getFirst();
+            if(actor==null && p!=null && (state.identity==null || state.task.equals("follow") || state.task.equals("defend"))
+                && --delay<=0) { delay=10; summon(p); }
+            if(actor!=null && p!=null && near(p,12)) {
+                acceptGifts();
+                if(p.hasLineOfSight(actor)) signal(p,"time",20,1);
+            }
+            companion(p);
+            return;
+        }
         if (actor != null) {
             if (!actor.isAlive() || !online.contains(focus) || actor.level()!=focus.level() || actor.distanceTo(focus)>60) { vanish(); return; }
-            Gifts.scan(actor,state,(p,points) -> signal(p,"gift",60,points),(p,bread) -> {
-                if (state.story.unlocked && (bread && state.story.task==0 || !bread && state.story.task==3))
-                    state.story.complete(p,state.bond);
-            });
+            acceptGifts();
             for (var p : online) {
                 if (near(p,12) && p.hasLineOfSight(actor)) signal(p,"time",20,1);
             }
             if (state.selection.favorite()==null && remaining%16==0 && near(focus,16)
                     && focus.hasLineOfSight(actor) && !focus.isShiftKeyDown())
                 focus.sendSystemMessage(Component.literal("Присядь и подойди тихо. Он боится резких движений."),true);
-            if (hugging>0) {
-                if (!intimate(focus) || --hugging==0) endHug();
-                else {
-                    actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,focus.getEyePosition());
-                    if (actor.distanceTo(focus)>1.35) actor.getNavigation().moveTo(focus,.8);
-                    else actor.getNavigation().stop();
-                    focus.level().sendParticles(ParticleTypes.HEART,actor.getX(),actor.getY()+2,actor.getZ(),1,.25,.15,.25,0);
-                    return;
-                }
-            }
-            if (--remaining <= 0) { vanish(); return; }
-            boolean chosen = focus.getUUID().equals(state.selection.favorite());
-            if (chosen && protect()) return;
-            if (chosen && state.bond.refusals>=2 && !near(focus,6)) {
-                actor.getNavigation().moveTo(focus,1.0);
-                return;
-            }
-            if (chosen && near(focus,6) && (state.bond.trust>=20 || state.bond.refusals>=2)) {
-                actor.getNavigation().stop();
-                actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,focus.getEyePosition());
-                return;
-            }
+            if (--remaining<=0 && !near(focus,6)) { vanish(); return; }
             if (!watch.update(actor, focus)) vanish();
             return;
         }
@@ -346,12 +537,6 @@ final class Director {
             }
             observed.add(player.getUUID());
             focus = player;
-            if (player.getUUID().equals(state.selection.favorite())) {
-                state.story.visits++;
-                if (state.story.visits==1) state.story.say(player,"Видишь силуэт? Это я.");
-                if (state.bond.trust>45 && player.getFoodData().needsFood() && state.bread>0) deliver(player);
-                memory.setDirty();
-            }
             if (state.selection.favorite()==null && state.selection.score(player.getUUID())>=12 && random.nextBoolean())
                 player.sendSystemMessage(Component.literal("Я снова нашёл тебя."),true);
             watch = new Watch(random.nextBoolean() || state.bond.trust>=45);
@@ -361,7 +546,14 @@ final class Director {
         }
     }
 
+    private void acceptGifts() {
+            Gifts.scan(actor,state,(p,points) -> signal(p,"gift",60,points),(p,bread) -> {
+                if (state.story.unlocked && (bread && state.story.task==0 || !bread && state.story.task==3))
+                    state.story.complete(p,state.bond);
+            });
+    }
     private void vanish() {
+        if(state.selection.favorite()==null) {state.identity=null; memory.actor=null; memory.setDirty();}
         if (!actor.isRemoved()) {
             actor.playSound(SoundEvents.ENDERMAN_TELEPORT, 0.35F, 0.7F);
             ((net.minecraft.server.level.ServerLevel) actor.level()).sendParticles(ParticleTypes.SMOKE, actor.getX(), actor.getY()+1, actor.getZ(), 12, .2,.5,.2,.01);
@@ -376,10 +568,10 @@ final class Director {
 
     private boolean spawn(ServerPlayer player) {
         var world = player.level();
-        var candidate = YandereStalker.STALKER.create(world, EntitySpawnReason.EVENT);
+        var candidate = create(world);
         if (candidate == null) return false;
         boolean chosen=player.getUUID().equals(state.selection.favorite());
-        if (wake || random.nextInt(4)<(chosen ? 3 : 1)) {
+        if (wake || !chosen && random.nextInt(4)==0) {
             var spot=com.yanderestalker.ai.House.find(player,wake);
             wake=false;
             if (spot!=null) {
@@ -402,7 +594,7 @@ final class Director {
         for (int i = 0; i < 24; i++) {
             double angle = player.getRandom().nextDouble() * Math.PI * 2;
             if (i < 8) angle = Math.toRadians(player.getYRot()+90) + random.nextDouble() - .5;
-            int radius = 6 + random.nextInt(19);
+            int radius = chosen || state.identity!=null ? 2 + random.nextInt(3) : 6 + random.nextInt(19);
             BlockPos base = player.blockPosition().offset((int)(radius*Math.cos(angle)), 0, (int)(radius*Math.sin(angle)));
             for (int dy : new int[]{0,1,-1,2,-2,3,-3}) {
                 var pos = base.above(dy);

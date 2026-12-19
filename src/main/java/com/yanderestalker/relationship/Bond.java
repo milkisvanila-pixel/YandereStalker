@@ -1,6 +1,15 @@
 package com.yanderestalker.relationship;
 
 public final class Bond {
+    public int love, resentment, fear, joy, loneliness, suspicion, obsession, fatigue;
+    public void set(String key,int v) {
+        switch(key) {
+            case "love" -> love=v; case "attachment" -> attachment=v; case "trust" -> trust=v;
+            case "jealousy" -> jealousy=v; case "resentment" -> resentment=v; case "fear" -> fear=v;
+            case "joy" -> joy=v; case "loneliness" -> loneliness=v; case "suspicion" -> suspicion=v;
+            case "obsession" -> obsession=v; case "fatigue" -> fatigue=v; case "aggression" -> aggression=v;
+        }
+    }
     public enum Mood { CALM, CARING, JEALOUS, OFFENDED, OBSESSED, AGGRESSIVE }
     public int attachment = 35, trust = 25, jealousy, aggression;
     public int ignored, refusals;

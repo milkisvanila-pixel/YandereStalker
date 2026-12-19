@@ -7,6 +7,8 @@ public final class Selection {
     private final Map<UUID,Integer> scores = new HashMap<>();
     private final Map<UUID,Map<String,Long>> timers = new HashMap<>();
     public UUID favorite() { return favorite; }
+    public void bind(UUID id) { if(favorite==null) favorite=id; }
+    public void clearTimers() { timers.clear(); }
     public int score(UUID id) { return scores.getOrDefault(id,0); }
     public boolean accept(UUID id, String signal, long tick, int cooldown, int points) {
         if (favorite != null && !favorite.equals(id)) return false;

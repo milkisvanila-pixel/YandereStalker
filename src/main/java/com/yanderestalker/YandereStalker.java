@@ -23,6 +23,7 @@ public class YandereStalker implements ModInitializer {
             .sized(0.6F, 1.95F).clientTrackingRange(10).noSave().noSummon().build(KEY));
 
     @Override public void onInitialize() {
+        net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> Controls.register(dispatcher,directors::get));
         PayloadTypeRegistry.clientboundPlay().register(Appearance.TYPE,Appearance.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Reply.TYPE,Reply.CODEC);
@@ -55,6 +56,14 @@ public class YandereStalker implements ModInitializer {
             if (hand == net.minecraft.world.InteractionHand.MAIN_HAND && player instanceof net.minecraft.server.level.ServerPlayer sp)
                 directors.get(sp.level().getServer()).building(sp);
             return net.minecraft.world.InteractionResult.PASS;
+        });
+        ServerLifecycleEvents.BEFORE_SAVE.register((server,flush,force) -> {
+            var director=directors.get(server);
+            if(director!=null) director.snapshot();
+        });
+        ServerEntityEvents.ENTITY_UNLOAD.register((entity,level) -> {
+            var director=directors.get(level.getServer());
+            if(director!=null && entity instanceof StalkerEntity actor) director.unloaded(actor);
         });
         ServerTickEvents.END_SERVER_TICK.register(server -> directors.get(server).tick(server));
         ServerLifecycleEvents.SERVER_STOPPED.register(directors::remove);
