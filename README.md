@@ -96,4 +96,4 @@ multiplayer=false
 
 ### Кадры тестового мира 0.12.0
 
-[Марк после перезапуска](docs/living/mark.png) · [Меню ПКМ](docs/living/menu.png) · [Близость](docs/living/affection.png) · [Рюкзак](docs/living/backpack.png)
+[Дом после перезапуска](docs/living/house.png) · [Объятие](docs/living/hug.png) · [Марк после перезапуска](docs/living/mark.png) · [Меню ПКМ](docs/living/menu.png) · [Близость](docs/living/affection.png) · [Рюкзак](docs/living/backpack.png)

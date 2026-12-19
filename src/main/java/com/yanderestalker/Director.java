@@ -218,10 +218,12 @@ final class Director {
             actor.hand(i);
             actor.getNavigation().stop();
             if(hitDelay>0) return true;
-            var direction=threat.getEyePosition().subtract(actor.getEyePosition());
             var ammo=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ARROW);
             var shot=net.minecraft.world.entity.projectile.ProjectileUtil.getMobArrow(actor,ammo,1f,stack);
-            shot.shoot(direction.x,direction.y+direction.horizontalDistance()*.13,direction.z,1.8f,1f);
+            var direction=threat.getBoundingBox().getCenter().subtract(shot.position());
+            double ticks=direction.horizontalDistance()/1.8;
+            double drop=.025*ticks*Math.max(0,ticks-1);
+            shot.shoot(direction.x,direction.y+drop,direction.z,1.8f,1f);
             if(focus.level().addFreshEntity(shot)) {
                 actor.bag.removeItemType(net.minecraft.world.item.Items.ARROW,1);
                 stack.hurtAndBreak(1,actor,net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -258,6 +260,7 @@ final class Director {
             state.bond.fear=Math.min(100,state.bond.fear+3);
             return true;
         }
+        actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,threat.getEyePosition());
         if(shoot()) return true;
         if(hitDelay>0 && actor.getOffhandItem().is(net.minecraft.world.item.Items.SHIELD) && !actor.isUsingItem())
             actor.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
