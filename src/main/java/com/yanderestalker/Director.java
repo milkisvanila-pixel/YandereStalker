@@ -75,8 +75,31 @@ final class Director {
             return "Этап "+state.stage+" • "+state.story.status(state.bond);
         }
         if(state.selection.favorite()==null) return "Сначала /yandere skip intro";
+        if(action.startsWith("interaction ")) return interact(p,words[1]);
+        if(action.startsWith("event trigger ")) {
+            var sound=switch(words[2]) {
+                case "knock" -> SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR;
+                case "whisper" -> SoundEvents.ENDERMAN_STARE;
+                default -> SoundEvents.WARDEN_HEARTBEAT;
+            };
+            p.level().playSound(null,p.blockPosition(),sound,net.minecraft.sounds.SoundSource.HOSTILE,.5F,.7F);
+            return words[2];
+        }
         if(action.equals("home")) return setHome(p);
-        if(action.startsWith("task ")) return order(p,words[1]);
+        if(action.startsWith("task ")) {
+            if(words.length==2) return order(p,words[1]);
+            if(words[1].equals("attack")) {
+                if(actor==null) return "Сначала summon";
+                threat=p.level().getEntitiesOfClass(Mob.class,p.getBoundingBox().inflate(12),
+                    m -> m instanceof net.minecraft.world.entity.monster.Enemy && !m.isAlliedTo(p)
+                        && m.getType().getDescriptionId().endsWith("."+words[2])).stream().findFirst().orElse(null);
+                if(threat==null) return "Цель не найдена.";
+                threatUntil=server.getTickCount()+300;
+                return order(p,"defend");
+            }
+            String job=words[2].replace("_ore","").replace("oak_log","wood").replace("oak_planks","planks").replace("house","hut").replace("stick","sticks");
+            return state.jobs.propose(Collections.nCopies(words.length>3?Integer.parseInt(words[3]):1,job));
+        }
         return "Неизвестное действие";
     }
 
@@ -90,9 +113,15 @@ final class Director {
     }
 
     private String order(ServerPlayer p,String action) {
-        if(hugging>0) return "Сначала закончим объятие.";
+        if(hugging>0 || actor!=null && actor.isSleeping()) return "Сначала закончим объятие.";
         if(action.equals("home") && !state.homeDimension.equals(p.level().dimension().identifier().toString()))
             return "Сначала отметь дом в этом измерении.";
+        if(Jobs.VERBS.contains(action)) return state.jobs.propose(List.of(action));
+        if(action.equals("confirm")) {
+            if(!state.jobs.pending.isEmpty()) state.task="work";
+            return state.jobs.confirm(p);
+        }
+        state.jobs.clear();
         state.task=action.equals("cancel")?"wait":action;
         if(actor!=null) actor.getNavigation().stop();
         memory.setDirty();
@@ -149,7 +178,7 @@ final class Director {
         if (threat == null || !threat.isAlive() || threat.level()!=actor.level()
             || threat.distanceTo(focus)>15 || server.getTickCount()>threatUntil) {
             threat = focus.level().getEntitiesOfClass(Mob.class, focus.getBoundingBox().inflate(10),
-                mob -> mob.isAlive() && mob.getTarget()==focus && !focus.isAlliedTo(mob))
+                mob -> mob.isAlive() && (mob.getTarget()==focus || mob.getTarget()==actor || state.task.equals("defend") && mob instanceof net.minecraft.world.entity.monster.Enemy) && !focus.isAlliedTo(mob))
                 .stream().min(Comparator.comparingDouble(m -> m.distanceTo(focus))).orElse(null);
             threatUntil = server.getTickCount()+120;
         }
@@ -157,6 +186,16 @@ final class Director {
         if (threat instanceof ServerPlayer other && (!allowRetaliation || other.isCreative() || other.isSpectator()
                 || !focus.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.PVP)
                 || !focus.canHarmPlayer(other) || focus.isAlliedTo(other) || state.bond.aggression<75)) return false;
+        if(actor.getHealth()<9 || threat.getType().getDescriptionId().endsWith(".creeper") && actor.distanceTo(threat)<5) {
+            var away=actor.position().subtract(threat.position()).normalize().scale(6).add(actor.position());
+            actor.getNavigation().moveTo(away.x,away.y,away.z,1.4);
+            state.bond.fear=Math.min(100,state.bond.fear+3);
+            return true;
+        }
+        for(int i=0;i<36;i++) {
+            var held=actor.bag.getItem(i);
+            if(held.is(net.minecraft.tags.ItemTags.SWORDS) || held.is(net.minecraft.tags.ItemTags.AXES)) { actor.hand(i); break; }
+        }
         actor.getNavigation().moveTo(threat,1.25);
         if (hitDelay==0 && actor.distanceTo(threat)<2.4 && actor.hasLineOfSight(threat)) {
             actor.swingForAttack(net.minecraft.world.InteractionHand.MAIN_HAND);
@@ -192,7 +231,11 @@ final class Director {
         lastRequest=now;
         var story=state.story;
         int page=input.action();
-        if (!story.unlocked) {
+        if(page==20) page=1;
+        else if(page==26) page=2;
+        else if(page==27) page=6;
+        else if(page>=19) { menu(p,page); return; }
+        if (!story.unlocked && !near(p,5)) {
             p.sendSystemMessage(Component.literal("Пока только тишина…"),true);
             return;
         }
@@ -208,7 +251,10 @@ final class Director {
                 var owner=server.getSingleplayerProfile();
                 if (ai.isPresent() && owner!=null && p.getUUID().equals(owner.id()) && !Keywords.rejects(text))
                     generate(p,text,fallback,ai.get());
-                else story.say(p,fallback);
+                else {
+                    String job=Jobs.local(text);
+                    story.say(p,job.isEmpty() || Keywords.rejects(text)?fallback:order(p,job));
+                }
                 memory.setDirty();
             } else {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,
@@ -319,11 +365,90 @@ final class Director {
         if (near(p,32) && Keywords.kind(text,looking)) signal(p,"chat",40,4);
     }
 
+    private static final String[] GESTURES={"hug","kiss","hold_hand","pat","compliment","gift","sorry","sit","sleep","end"};
+    private int sleepUntil;
+    private String interact(ServerPlayer p,String key) {
+        if(!near(p,3) || !p.hasLineOfSight(actor)) return "Подойди поближе.";
+        if(key.equals("end")) {
+            if(actor.isSleeping()) actor.stopSleeping();
+            endHug(); return "Я рядом.";
+        }
+        if(hugging>0 || actor.isSleeping()) return "Сначала закончим.";
+        if(server.getTickCount()<nextHug) return "Дай мне пару секунд.";
+        var b=state.bond;
+        String answer;
+        int pose=0;
+        switch(key) {
+            case "gift" -> {
+                var item=p.getMainHandItem();
+                if(item.isEmpty() || !actor.bag.addItem(item.copyWithCount(1)).isEmpty()) return "Проверь руку и место в рюкзаке.";
+                state.story.note("Подарок • "+item.getHoverName().getString());
+                item.shrink(1); answer="Ты выбрал это для меня?";
+            }
+            case "compliment" -> answer="Скажи это ещё раз…";
+            case "sorry" -> { b.refusals=0; b.resentment=0; answer="Давай забудем об этом."; }
+            default -> {
+                if(!intimate(p) || (key.equals("kiss") && b.trust<70)) return "Пока рано. Давай узнаем друг друга.";
+                switch(key) {
+                    case "hug" -> { hug(p); return "Он обнимает тебя."; }
+                    case "kiss" -> { pose=2; answer="Он нежно целует тебя."; }
+                    case "hold_hand" -> { pose=3; answer="Он берёт тебя за руку."; }
+                    case "pat" -> { pose=4; answer="Он гладит тебя по голове."; }
+                    case "sit" -> { pose=5; answer="Посидим вместе."; }
+                    default -> {
+                        if(!p.level().isDarkOutside() || p.level().dimension()!=net.minecraft.world.level.Level.OVERWORLD)
+                            return "Дождись ночи в обычном мире.";
+                        var bed=BlockPos.betweenClosedStream(actor.blockPosition().offset(-3,-1,-3),actor.blockPosition().offset(3,1,3)).filter(pos -> {
+                            var block=p.level().getBlockState(pos);
+                            return block.getBlock() instanceof net.minecraft.world.level.block.BedBlock
+                                && !block.getValue(net.minecraft.world.level.block.BedBlock.OCCUPIED)
+                                && block.getValue(net.minecraft.world.level.block.BedBlock.PART)==net.minecraft.world.level.block.state.properties.BedPart.HEAD;
+                        }).map(BlockPos::immutable).findFirst();
+                        if(bed.isEmpty()) return "Нужна свободная кровать.";
+                        actor.startSleeping(bed.get()); sleepUntil=server.getTickCount()+400;
+                        answer="Ложись рядом на вторую кровать.";
+                    }
+                }
+            }
+        }
+        if(pose>0) { hugging=pose==5?60:10; actor.gesture(pose); }
+        actor.getNavigation().stop();
+        nextHug=server.getTickCount()+160;
+        b.reassure(2); b.love=Math.min(100,b.love+2); b.joy=Math.min(100,b.joy+5);
+        actor.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP,.4f,1.3f);
+        state.story.note(answer);
+        memory.setDirty();
+        return answer;
+    }
+
+    private void panel(ServerPlayer p,int page,String text) {
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Reply(page,text));
+    }
+    private void menu(ServerPlayer p,int id) {
+        if(!near(p,5) || !p.hasLineOfSight(actor)) { panel(p,-1,"Подойди ближе."); return; }
+        String status=state.name+" • "+state.bond.mood()+"\n"+Journey.STEPS[state.progression];
+        switch(id) {
+            case 19 -> panel(p,7,status);
+            case 21 -> panel(p,8,"Вместе • доверие "+state.bond.trust);
+            case 22 -> panel(p,9,state.jobs.pending.isEmpty()?"Сейчас • "+state.task+state.jobs.queue:"План • "+state.jobs.pending);
+            case 23 -> actor.open(p);
+            case 24 -> panel(p,10,"Здоровье "+(int)actor.getHealth()+" / "+(int)actor.getMaxHealth()+" • еда "+actor.hunger+
+                "\n"+status+"\nЗанятие • "+state.task+"\nЭффекты • "+actor.getActiveEffects()+"\n"+state.story.status(state.bond)+
+                "\nРюкзак • четвёртый ряд — панель, пятый — шлем, корпус, ноги, обувь, вторая рука, запасы.");
+            case 25 -> panel(p,7,setHome(p));
+            default -> {
+                if(id>=30 && id<40) panel(p,8,interact(p,GESTURES[id-30]));
+                if(id>=40 && id<50) panel(p,9,order(p,new String[]{"follow","wait","home","defend","wood","farm","hut","light","confirm","cancel"}[id-40]));
+            }
+        }
+    }
+
     void touch(ServerPlayer p) {
         if (p.isShiftKeyDown() && p.getMainHandItem().isEmpty() && p.getUUID().equals(state.selection.favorite())) {
             if (near(p,3)) hug(p);
             return;
         }
+        if(p.getUUID().equals(state.selection.favorite())) { menu(p,19); return; }
         if (near(p,4) && p.hasLineOfSight(actor) && signal(p,"touch",35,3)) {
             actor.getNavigation().stop();
             remaining = Math.max(remaining,12);
@@ -448,9 +573,18 @@ final class Director {
             }
             return;
         }
-        if(actor.isSleeping()) { if(!p.isSleeping()) actor.stopSleeping(); else return; }
+        if(actor.isSleeping()) { if(!p.isSleeping() && server.getTickCount()>sleepUntil) actor.stopSleeping(); else return; }
         if(state.task.equals("wait")) { actor.getNavigation().stop(); return; }
         if(near(p,16) && protect()) return;
+        if(state.task.equals("work")) {
+            String result=state.jobs.step(p,actor);
+            if(!result.isEmpty()) {
+                state.story.note(result); state.story.say(p,result);
+                state.task="follow";
+            }
+            memory.setDirty();
+            return;
+        }
         if(state.task.equals("home")) {
             if(state.homeDimension.equals(state.dimension)) {
                 if(actor.blockPosition().closerThan(new BlockPos(state.hx,state.hy,state.hz),3)) state.task="wait";

@@ -17,6 +17,7 @@ public final class Memory extends SavedData {
         public Story story = new Story();
         public Bond bond = new Bond();
         public UUID identity;
+        public com.yanderestalker.Jobs jobs=new com.yanderestalker.Jobs();
         public boolean hidden, dead;
         public String dimension="", name="Яндере", task="follow", homeDimension="";
         public int x,y,z,hx,hy,hz,stage,progression, horror=1;

@@ -17,7 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class PhoneScreen extends Screen {
-    private static final String[] TITLES={"Телефон","Сообщения","Внешность","Отношения","Задания","Подарки","История"};
+    private static final String[] TITLES={"Телефон","Сообщения","Внешность","Отношения","Задания","Подарки","История","Вместе","Близость","Поручения","Состояние"};
     private static final int PINK=0xffff9bb4, WHITE=0xfffdf4f9, MUTED=0xffb9aaca;
     private static final int[] TINT={0xffa3ccff,0xffffcea8,PINK,0xffb8e4d8,0xfff6b6df,0xffc7b3ff};
     private final int page;
@@ -50,7 +50,7 @@ final class PhoneScreen extends Screen {
                 return;
             }
             if (packet.action()<0 || packet.action()>=TITLES.length) return;
-            if (gui.screen() instanceof PhoneScreen || (gui.screen()==null && packet.action()==0))
+            if (gui.screen() instanceof PhoneScreen || (gui.screen()==null && (packet.action()==0 || packet.action()==7)))
                 gui.setScreen(new PhoneScreen(packet));
         });
     }
@@ -80,7 +80,7 @@ final class PhoneScreen extends Screen {
         }
         @Override protected void extractContents(GuiGraphicsExtractor g,int mx,int my,float delta) {
             int x=getX(),y=getY(),w=getWidth(),h=getHeight(),mid=x+w/2;
-            boolean selected=action>=10 && StalkerClient.skin==action-10;
+            boolean selected=page==2 && action>=10 && StalkerClient.skin==action-10;
             boolean hot=isHoveredOrFocused();
             panel(g,x,y,w,h,hot ? WHITE : selected ? PINK : 0xff514460);
             panel(g,x+1,y+1,w-2,h-2,hot ? 0xff4b3959 : selected ? 0xff593347 : 0xff30293f);
@@ -88,7 +88,7 @@ final class PhoneScreen extends Screen {
             if(page==0 && action>0) {
                 PhoneIcons.draw(g,action-1,mid-9,y+8,TINT[action-1]);
                 baseline=y+31;
-            } else if(action>=10) {
+            } else if(page==2 && action>=10) {
                 doll(g,action-10,mid,y+9);
                 baseline=y+h-16;
             }
@@ -125,7 +125,7 @@ final class PhoneScreen extends Screen {
         addRenderableWidget(new Tile(label,dx,dy,w,h,action));
     }
     private int capacity() {
-        return page==1 ? 9 : page==5 ? 8 : 12;
+        return page>=7 && page<=9 ? 2 : page==1 ? 9 : page==5 ? 8 : 12;
     }
     @Override protected void init() {
         lines.clear();
@@ -136,7 +136,14 @@ final class PhoneScreen extends Screen {
         }
         maxScroll=Math.max(0,lines.size()-capacity());
         scroll=Math.min(scroll,maxScroll);
-        if(page==0) {
+        if(page>=7 && page<=9) {
+            String[] options=switch(page) {
+                case 7 -> new String[]{"Поговорить","Близость","Поручения","Инвентарь","Состояние","Наш дом","Внешность","История"};
+                case 8 -> new String[]{"Обнять","Поцеловать","За руку","Погладить","Комплимент","Подарить","Извиниться","Посидеть","Спать рядом","Закончить"};
+                default -> new String[]{"За мной","Жди здесь","Домой","Защищай","Сруби дуб","Урожай","Домик","Факелы","Подтвердить","Отменить"};
+            };
+            for(int i=0;i<options.length;i++) tile(options[i],-97+99*(i%2),-43+24*(i/2),95,22,20+(page-7)*10+i);
+        } else if(page==0) {
             for(int i=0;i<6;i++) tile(TITLES[i+1],-98+100*(i%2),-66+49*(i/2),96,45,i+1);
         } else if(page==2) {
             for(int i=0;i<3;i++) tile(StalkerClient.skin==i?"Выбран":"Облик "+(i+1),-98+i*66,-60,62,126,10+i);
@@ -150,7 +157,7 @@ final class PhoneScreen extends Screen {
             tile("Послать",33,53,64,20,7);
             setInitialFocus(message);
         } else if(page==5) tile("Забрать",-97,47,194,22,8);
-        tile(page==0 ? "Закрыть" : "Назад",-97,82,194,20,page==0 ? -1 : 0);
+        tile(page==0 || page==7 ? "Закрыть" : "Назад",-97,82,194,20,page==0 || page==7 ? -1 : page>7 ? 19 : 0);
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -164,8 +171,8 @@ final class PhoneScreen extends Screen {
             act(7);
             return true;
         }
-        if(event.key()==InputConstants.KEY_ESCAPE && page!=0) {
-            act(0);
+        if(event.key()==InputConstants.KEY_ESCAPE && page!=0 && page!=7) {
+            act(page>7?19:0);
             return true;
         }
         return super.keyPressed(event);

@@ -26,6 +26,9 @@ public final class StalkerEntity extends PathfinderMob {
             new ChestMenu(MenuType.GENERIC_9x5,id,inv,bag,5),
             Component.literal("Спутник  ♥ "+(int)getHealth()+"  •  Еда "+hunger+"/20")));
     }
+    public void hand(int slot) {
+        var held=bag.getItem(27); bag.setItem(27,bag.getItem(slot)); bag.setItem(slot,held); equip();
+    }
     public void equip() {
         for(int i=0;i<5;i++){
             var stack=bag.getItem(36+i);
