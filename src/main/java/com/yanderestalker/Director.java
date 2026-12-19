@@ -646,7 +646,11 @@ final class Director {
                 "\nРюкзак • четвёртый ряд — панель, пятый — шлем, корпус, ноги, обувь, вторая рука, запасы.");
             case 25 -> panel(p,7,setHome(p));
             default -> {
-                if(id>=30 && id<40) panel(p,8,interact(p,GESTURES[id-30]));
+                if(id>=30 && id<40) {
+                    boolean idle=hugging==0;
+                    String result=interact(p,GESTURES[id-30]);
+                    panel(p,idle && hugging>0 ? -3 : 8,result);
+                }
                 if(id>=40 && id<50) panel(p,9,order(p,new String[]{"follow","wait","home","defend","wood","farm","hut","light","confirm","cancel"}[id-40]));
             }
         }
@@ -782,9 +786,10 @@ final class Director {
         }
         if(near(p,10)) actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,p.getEyePosition());
         if(hugging>0) {
-            if(!near(p,3) || --hugging==0) endHug();
+            if(!near(p,3) || !p.hasLineOfSight(actor) || --hugging==0) endHug();
             else {
                 actor.getNavigation().stop();
+                if(actor.gesture()==2 && hugging==6) actor.playSound(SoundEvents.EXPERIENCE_ORB_PICKUP,.22f,1.8f);
                 p.level().sendParticles(ParticleTypes.HEART,actor.getX(),actor.getY()+2,actor.getZ(),1,.2,.1,.2,0);
             }
             return;

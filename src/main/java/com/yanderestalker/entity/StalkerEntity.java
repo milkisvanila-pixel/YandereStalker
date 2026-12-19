@@ -53,6 +53,12 @@ public final class StalkerEntity extends PathfinderMob {
         super.defineSynchedData(data);
         data.define(GESTURE,0);
     }
+    private int gestureStart;
+    @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if(GESTURE.equals(key)) gestureStart=tickCount;
+    }
+    public float gestureTicks(float delta) { return tickCount-gestureStart+delta; }
     public void gesture(int value) { entityData.set(GESTURE,value); }
     public int gesture() { return entityData.get(GESTURE); }
     public void hugging(boolean active) { gesture(active?1:0); }
