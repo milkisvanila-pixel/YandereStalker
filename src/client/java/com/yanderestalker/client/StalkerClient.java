@@ -1,27 +1,64 @@
 package com.yanderestalker.client;
 
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.yanderestalker.YandereStalker;
 import com.yanderestalker.entity.StalkerEntity;
+import com.yanderestalker.network.Appearance;
 import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.fabricmc.fabric.api.client.networking.v1.*;
 import net.minecraft.client.model.HumanoidModel;
-import net.minecraft.client.model.geom.ModelLayers;
+import net.minecraft.client.model.geom.*;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.*;
 import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 
 public final class StalkerClient implements ClientModInitializer {
+    static int skin = -1;
     @Override public void onInitializeClient() {
-        EntityRendererRegistry.register(YandereStalker.STALKER, Renderer::new);
+        ClientPlayNetworking.registerGlobalReceiver(Appearance.TYPE, (packet, context) -> skin = packet.skin());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skin = -1);
+        EntityRenderers.register(YandereStalker.STALKER, Renderer::new);
     }
 
-    static final class Renderer extends HumanoidMobRenderer<StalkerEntity, HumanoidRenderState, HumanoidModel<HumanoidRenderState>> {
+    static final class State extends HumanoidRenderState {
+        int appearance;
+    }
+
+    static final class Shadow extends HumanoidModel<State> {
+        Shadow(ModelPart root) { super(root); }
+        @Override public void setupAnim(State state) {
+            super.setupAnim(state);
+            head.zRot = 0.32F;
+            head.yScale = 1.23F;
+            leftArm.yScale = rightArm.yScale = 1.62F;
+            rightArm.zRot -= .19F;
+            leftArm.zRot += .19F;
+            body.xScale = .78F;
+        }
+    }
+
+    static final class Renderer extends HumanoidMobRenderer<StalkerEntity, State, HumanoidModel<State>> {
+        private final HumanoidModel<State> human;
+        private final Shadow shadow;
         Renderer(EntityRendererProvider.Context context) {
             super(context, new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER)), 0.45F);
+            human = model;
+            shadow = new Shadow(context.bakeLayer(ModelLayers.PLAYER));
         }
-        @Override public HumanoidRenderState createRenderState() { return new HumanoidRenderState(); }
-        @Override public Identifier getTextureLocation(HumanoidRenderState state) {
-            return Identifier.fromNamespaceAndPath(YandereStalker.MOD_ID, "textures/entity/shadow.png");
+        @Override public State createRenderState() { return new State(); }
+        @Override public void extractRenderState(StalkerEntity entity, State state, float delta) {
+            super.extractRenderState(entity,state,delta);
+            state.appearance = skin;
+        }
+        @Override public void submit(State state, PoseStack pose, SubmitNodeCollector nodes, CameraRenderState camera) {
+            model = state.appearance < 0 ? shadow : human;
+            super.submit(state, pose, nodes, camera);
+        }
+        @Override public Identifier getTextureLocation(State state) {
+            String name = state.appearance < 0 ? "shadow" : "human"+state.appearance;
+            return Identifier.fromNamespaceAndPath(YandereStalker.MOD_ID, "textures/entity/"+name+".png");
         }
     }
 }

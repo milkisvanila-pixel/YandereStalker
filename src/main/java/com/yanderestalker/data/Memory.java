@@ -10,6 +10,7 @@ public final class Memory extends SavedData {
     public static final class State {
         public Selection selection = new Selection();
         public int bread, iron;
+        public int skin;
     }
 
     private static final Gson GSON = new Gson();

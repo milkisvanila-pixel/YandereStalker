@@ -35,6 +35,20 @@ final class Director {
         state = memory.state;
     }
 
+    void sync(ServerPlayer p) {
+        int visible = p.getUUID().equals(state.selection.favorite()) ? state.skin : -1;
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Appearance(visible));
+    }
+
+    int skin(ServerPlayer p, int index) {
+        if (!p.getUUID().equals(state.selection.favorite())) return 0;
+        state.skin = index;
+        memory.setDirty();
+        sync(p);
+        p.sendSystemMessage(Component.literal("Облик изменён."));
+        return 1;
+    }
+
     private boolean signal(ServerPlayer p, String type, int seconds, int points) {
         if (!state.selection.accept(p.getUUID(), type, server.overworld().getGameTime(), seconds*20, points)) return false;
         memory.setDirty();
@@ -70,6 +84,7 @@ final class Director {
         if (state.selection.decide()) {
             memory.setDirty();
             var chosen = server.getPlayerList().getPlayer(state.selection.favorite());
+            if (chosen != null) sync(chosen);
             if (chosen != null) chosen.sendSystemMessage(Component.literal("Теперь я вижу только тебя."));
         }
         if (state.selection.favorite() != null)
