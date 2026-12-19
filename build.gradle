@@ -25,7 +25,7 @@ loom {
     splitEnvironmentSourceSets()
 
     mods {
-        "yandere-stalker" {
+        "yandere_stalker" {
             sourceSet sourceSets.main
             sourceSet sourceSets.client
         }
@@ -42,3 +42,38 @@ java {
 tasks.withType(JavaCompile).configureEach {
     options.release = 25
 }
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version)
+    }
+}
+
+def modJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def expectedVersion = project.version.toString()
+
+tasks.register('verifyModJar') {
+    group = 'verification'
+    inputs.file(modJar)
+    inputs.property('expectedVersion', expectedVersion)
+    doLast {
+        new java.util.zip.ZipFile(modJar.get().asFile).withCloseable { archive ->
+            def metadata = archive.getEntry('fabric.mod.json')
+            if (!metadata) throw new GradleException('Missing fabric.mod.json')
+            def mod = new groovy.json.JsonSlurper().parse(archive.getInputStream(metadata))
+            if (mod.id != 'yandere_stalker' || mod.version != expectedVersion || !mod.entrypoints.main) {
+                throw new GradleException("Invalid mod metadata: ${mod.id} ${mod.version}")
+            }
+            mod.entrypoints.each { side, classes ->
+                classes.each { name ->
+                    if (!archive.getEntry(name.replace('.', '/') + '.class')) {
+                        throw new GradleException("Missing ${side} entrypoint: ${name}")
+                    }
+                }
+            }
+        }
+    }
+}
+
+check.dependsOn 'verifyModJar'

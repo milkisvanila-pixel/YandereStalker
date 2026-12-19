@@ -4,7 +4,7 @@ name: Build Yandere Stalker
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, "codex/**" ]
 
 jobs:
   build:
@@ -26,10 +26,13 @@ jobs:
           gradle-version: '9.8.0'
 
       - name: Build mod
-        run: gradle build
+        run: gradle clean build --stacktrace
 
       - name: Upload mod
         uses: actions/upload-artifact@v4
         with:
           name: YandereStalker
-          path: build/libs/*.jar
+          if-no-files-found: error
+          path: |
+            build/libs/yandere-stalker-*.jar
+            !build/libs/*-sources.jar
