@@ -19,6 +19,26 @@ class ChatSettingsTest {
         assertFalse(bot.canInitiate(360,300,true,0));
         assertFalse(bot.canInitiate(180,1500,true,0));
     }
+    @Test void isolatedProbe(@TempDir Path dir) throws Exception {
+        var settings=ChatSettings.load(dir);
+        settings.enabled=settings.chat=settings.context=settings.initiative=true;
+        var probe=settings.probe(dir,"example-only");
+        assertFalse(probe.worldContext || probe.initiative);
+        assertFalse(Files.exists(dir.resolve("yandere-ai.properties")));
+        settings.save(dir,"example-only");
+        var before=Files.readString(dir.resolve("yandere-ai.properties"));
+        settings.model="another-model";
+        settings.probe(dir,"");
+        assertEquals(before,Files.readString(dir.resolve("yandere-ai.properties")));
+    }
+    @Test void ordersAreExplicit() {
+        assertEquals("wait",Keywords.instruction("Стой!"));
+        assertEquals("follow",Keywords.instruction(ChatSettings.addressed("Сталкер, иди за мной!","Марк")));
+        assertEquals("kiss",Keywords.instruction("Поцелуй меня, пожалуйста!"));
+        assertEquals("confirm",Keywords.instruction("Подтверждаю план"));
+        assertEquals("",Keywords.instruction("не иди за мной"));
+        assertEquals("",Keywords.instruction("я не подтверждаю план"));
+    }
     @Test void addressedOnly() {
         assertEquals("как дела?",ChatSettings.addressed("Сталкер, как дела?","Марк"));
         assertEquals("привет",ChatSettings.addressed("@мАрК: привет","Марк"));

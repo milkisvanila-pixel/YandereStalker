@@ -31,7 +31,7 @@ final class PhoneScreen extends Screen {
     static void register() {
         var key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.yandere_stalker.phone",InputConstants.KEY_J,KeyMapping.Category.MISC));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (key.consumeClick()) if (client.player!=null && StalkerClient.skin>=0 && client.gui.screen()==null)
+            while (key.consumeClick()) if (client.player!=null && (client.getSingleplayerServer()!=null || StalkerClient.skin>=0) && client.gui.screen()==null)
                 send(0,"");
         });
         ClientPlayNetworking.registerGlobalReceiver(Reply.TYPE,(packet,ctx) -> {
@@ -54,7 +54,7 @@ final class PhoneScreen extends Screen {
                 return;
             }
             if (packet.action()<0 || packet.action()>=TITLES.length) return;
-            if (gui.screen() instanceof PhoneScreen || (gui.screen()==null && (packet.action()==0 || packet.action()==7)))
+            if (gui.screen() instanceof PhoneScreen || (gui.screen()==null && (packet.action()==0 || packet.action()==2 || packet.action()==7)))
                 gui.setScreen(new PhoneScreen(packet));
         });
     }
@@ -163,7 +163,7 @@ final class PhoneScreen extends Screen {
             tile("Послать",33,53,64,20,7);
             setInitialFocus(message);
         } else if(page==5) tile("Забрать",-97,47,194,22,8);
-        tile(page==0 || page==7 ? "Закрыть" : "Назад",-97,82,194,20,page==0 || page==7 ? -1 : page>7 ? 19 : 0);
+        tile(page==0 || page==7 || page==2 && content.equals("early") ? "Закрыть" : "Назад",-97,82,194,20,page==0 || page==7 || page==2 && content.equals("early") ? -1 : page>7 ? 19 : 0);
     }
 
     @Override public boolean isPauseScreen() { return false; }

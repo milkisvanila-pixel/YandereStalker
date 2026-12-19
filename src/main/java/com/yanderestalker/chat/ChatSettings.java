@@ -29,7 +29,7 @@ public final class ChatSettings {
         return s;
     }
 
-    public Optional<PhoneAI> save(Path directory,String replacement) throws IOException {
+    private Properties prepare(Path directory,String replacement) throws IOException {
         var p=read(directory);
         url=url.strip().replaceAll("/+$","");
         model=model.strip();
@@ -42,6 +42,17 @@ public final class ChatSettings {
         p.setProperty("addressedChat",Boolean.toString(chat));
         p.setProperty("initiative",Boolean.toString(initiative));
         p.setProperty("worldContext",Boolean.toString(context));
+        return p;
+    }
+    public PhoneAI probe(Path directory,String replacement) throws IOException {
+        var p=prepare(directory,replacement);
+        p.setProperty("worldContext","false");
+        p.setProperty("initiative","false");
+        try { return new PhoneAI(p,directory); }
+        catch(Exception ignored) { throw new IllegalArgumentException("Проверь URL, модель, ключ и лимиты"); }
+    }
+    public Optional<PhoneAI> save(Path directory,String replacement) throws IOException {
+        var p=prepare(directory,replacement);
         Optional<PhoneAI> bot=Optional.empty();
         if(enabled || !replacement.isEmpty()) {
             try { bot=Optional.of(new PhoneAI(p,directory)); }

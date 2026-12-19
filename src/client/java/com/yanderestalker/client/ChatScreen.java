@@ -16,7 +16,7 @@ import java.util.function.*;
 final class ChatScreen extends Screen {
     private final ChatSettings options;
     private EditBox address,model;
-    private String secret="",status="Начать чат • привязать спутника без читов";
+    private String secret="",status="J • внешность   Начать чат • привязка";
     private boolean busy;
 
     static void register() {
@@ -88,7 +88,7 @@ final class ChatScreen extends Screen {
             busy=false; status=result;
             address.setEditable(true); model.setEditable(true);
             if(result.equals("Начали")) onClose();
-            else if(options.hasKey && (result.equals("Сохранено") || result.startsWith("Связь есть"))) secret="";
+            else if(options.hasKey && result.equals("Сохранено")) secret="";
         }));
     }
     @Override public boolean isPauseScreen() { return false; }
@@ -102,7 +102,7 @@ final class ChatScreen extends Screen {
         g.text(font,"Ключ",x-140,y-34,0xffeee2f1);
         g.text(font,!secret.isEmpty()?"Вставлен":options.hasKey?"Сохранён":"Нет ключа",x+58,y-34,0xffaaf2d5);
         g.centeredText(font,status,x,y+36,0xffffbfd0);
-        g.centeredText(font,"Все кнопки ниже сохраняют настройки",x,y+51,0xffc7b9d1);
+        g.centeredText(font,"Проверка не сохраняет настройки",x,y+51,0xffc7b9d1);
         g.centeredText(font,"Проверка расходует токены • Esc для выхода",x,y+63,0xffc7b9d1);
         super.extractRenderState(g,mx,my,delta);
     }

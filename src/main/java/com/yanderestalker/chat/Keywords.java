@@ -18,6 +18,21 @@ public final class Keywords {
         return text.strip().toLowerCase(Locale.ROOT).replaceAll("[\\s,!?…]+", " ");
     }
 
+    public static String instruction(String text) {
+        String t=normalize(text).strip().replaceFirst("^пожалуйста ","").replaceFirst(" пожалуйста$","");
+        return switch(t) {
+            case "иди за мной","за мной","следуй за мной","пошли","иди сюда","подойди","ко мне" -> "follow";
+            case "жди","стой","остановись","подожди","жди здесь","стой здесь" -> "wait";
+            case "защищай меня","защити меня","прикрой меня" -> "defend";
+            case "иди домой","вернись домой" -> "home";
+            case "отмена","отмени задание" -> "cancel";
+            case "подтверждаю план","подтверди план" -> "confirm";
+            case "обними","обними меня" -> "hug";
+            case "поцелуй","поцелуй меня" -> "kiss";
+            default -> "";
+        };
+    }
+
     public static boolean rejects(String text) {
         return NO.matcher(normalize(text)).find();
     }
