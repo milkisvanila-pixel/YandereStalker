@@ -41,17 +41,18 @@ java {
 
 tasks.withType(JavaCompile).configureEach {
     options.release = 25
+    options.compilerArgs.add("-Xlint:deprecation")
 }
 
+def expectedVersion = project.version.toString()
 processResources {
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') {
-        expand(version: project.version)
+        expand(version: expectedVersion)
     }
 }
 
 def modJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
-def expectedVersion = project.version.toString()
 
 tasks.register('verifyModJar') {
     group = 'verification'

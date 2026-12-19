@@ -9,6 +9,7 @@
   "license": "All-Rights-Reserved",
   "environment": "*",
   "entrypoints": {
+    "client": ["com.yanderestalker.client.StalkerClient"],
     "main": [
       "com.yanderestalker.YandereStalker"
     ]
