@@ -11,6 +11,7 @@ public final class Memory extends SavedData {
         public Selection selection = new Selection();
         public int bread, iron;
         public int skin;
+        public com.yanderestalker.relationship.Bond bond = new com.yanderestalker.relationship.Bond();
     }
 
     private static final Gson GSON = new Gson();

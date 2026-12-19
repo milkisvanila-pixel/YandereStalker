@@ -27,4 +27,17 @@ public class Scenario {
         s.accept(b,"attack",5000,40,-50);
         assert !s.decide() && b.equals(s.favorite());
     }
+    @org.junit.jupiter.api.Test void hugsNeedTrustAndCalm() {
+        var b = new com.yanderestalker.relationship.Bond();
+        assert !b.canHug();
+        for (int i=0;i<5;i++) b.reassure(4);
+        assert b.canHug();
+        b.adjust(0,0,50,0);
+        assert !b.canHug();
+        b.adjust(0,0,-100,80);
+        assert !b.canHug();
+        b.adjust(100,-100,0,-100);
+        assert !b.canHug();
+        assert b.attachment==100 && b.trust==0;
+    }
 }

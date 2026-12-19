@@ -26,6 +26,60 @@ final class Director {
     private int delay = 10 + random.nextInt(30);
     private int remaining;
 
+    private final boolean allowRetaliation = Boolean.getBoolean("yandere.allowRetaliation");
+    private int hugging;
+    private long nextHug;
+    private int hitDelay;
+    private LivingEntity threat;
+    private long threatUntil;
+    private boolean intimate(ServerPlayer p) {
+        return p.getUUID().equals(state.selection.favorite()) && p.isAlive() && !p.isSpectator()
+            && near(p, 3) && p.hasLineOfSight(actor) && state.bond.canHug();
+    }
+
+    private void hug(ServerPlayer p) {
+        if (hugging > 0) { endHug(); return; }
+        if (!intimate(p)) {
+            p.sendSystemMessage(Component.literal("Давай сначала узнаем друг друга получше."), true);
+            return;
+        }
+        if (server.getTickCount() < nextHug) return;
+        nextHug = server.getTickCount()+200;
+        hugging = 10;
+        remaining = Math.max(remaining,16);
+        actor.getNavigation().stop();
+        actor.hugging(true);
+        signal(p,"hug",60,3);
+        p.sendSystemMessage(Component.literal("Он бережно обнимает тебя."),true);
+    }
+
+    private void endHug() {
+        hugging = 0;
+        if (actor != null) actor.hugging(false);
+    }
+    private boolean protect() {
+        if (hitDelay > 0) hitDelay--;
+        if (threat == null || !threat.isAlive() || threat.level()!=actor.level()
+            || threat.distanceTo(focus)>15 || server.getTickCount()>threatUntil) {
+            threat = focus.level().getEntitiesOfClass(Mob.class, focus.getBoundingBox().inflate(10),
+                mob -> mob.isAlive() && mob.getTarget()==focus && !focus.isAlliedTo(mob))
+                .stream().min(Comparator.comparingDouble(m -> m.distanceTo(focus))).orElse(null);
+            threatUntil = server.getTickCount()+120;
+        }
+        if (threat == null || threat==focus) return false;
+        if (threat instanceof ServerPlayer other && (!allowRetaliation || other.isCreative() || other.isSpectator()
+                || !focus.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.PVP)
+                || !focus.canHarmPlayer(other) || focus.isAlliedTo(other) || state.bond.aggression<75)) return false;
+        actor.getNavigation().moveTo(threat,1.25);
+        if (hitDelay==0 && actor.distanceTo(threat)<2.4 && actor.hasLineOfSight(threat)) {
+            actor.swingForAttack(net.minecraft.world.InteractionHand.MAIN_HAND);
+            actor.doHurtTarget(focus.level(),threat);
+            hitDelay = 3;
+            if (threat instanceof ServerPlayer) threat = null;
+        }
+        return true;
+    }
+
     private final Memory memory;
     private final Memory.State state;
     private final MinecraftServer server;
@@ -52,6 +106,11 @@ final class Director {
     private boolean signal(ServerPlayer p, String type, int seconds, int points) {
         if (!state.selection.accept(p.getUUID(), type, server.overworld().getGameTime(), seconds*20, points)) return false;
         memory.setDirty();
+        if (state.selection.favorite()!=null) {
+            if (points<0) state.bond.adjust(-2,-10,0,15);
+            else if (!type.equals("time")) state.bond.reassure(points);
+            else state.bond.adjust(1,0,0,0);
+        }
         if (points > 1 && state.selection.favorite() == null)
             p.sendSystemMessage(Component.literal(state.selection.score(p.getUUID()) >= 16 ?
                 "Он задержал на тебе взгляд." : "Кажется, он тебя заметил."), true);
@@ -69,10 +128,20 @@ final class Director {
     }
 
     void touch(ServerPlayer p) {
+        if (p.isShiftKeyDown() && p.getMainHandItem().isEmpty() && p.getUUID().equals(state.selection.favorite())) {
+            if (near(p,3)) hug(p);
+            return;
+        }
         if (near(p,5)) signal(p,"touch",35,3);
     }
 
     void damage(ServerPlayer p, LivingEntity victim) {
+        if (victim instanceof ServerPlayer target && target.getUUID().equals(state.selection.favorite()) && p!=target) {
+            threat = p;
+            threatUntil = server.getTickCount()+200;
+            state.bond.adjust(0,0,12,28);
+            memory.setDirty();
+        }
         if (victim == actor) signal(p,"attack",2,-8);
         else if (near(p,20) && victim instanceof Mob mob && mob.getTarget()==actor) signal(p,"protect",30,6);
     }
@@ -89,14 +158,42 @@ final class Director {
         }
         if (state.selection.favorite() != null)
             online = online.stream().filter(p -> p.getUUID().equals(state.selection.favorite())).toList();
+        if (state.selection.favorite()!=null && !online.isEmpty() && server.getTickCount()%20==0) {
+            var loved = online.getFirst();
+            state.bond.ignored++;
+            if (state.bond.ignored%20==0) {
+                boolean company = loved.level().players().stream().anyMatch(other -> other!=loved && !other.isSpectator() && other.distanceTo(loved)<5);
+                state.bond.adjust(0,0,company ? 6 : -4,-2);
+                if (company && state.bond.jealousy>=45 && state.bond.ignored%60==0)
+                    loved.sendSystemMessage(Component.literal("Почему ты всё время рядом с ними?"));
+            }
+            memory.setDirty();
+        }
         if (actor != null) {
-            if (!actor.isAlive()) { vanish(); return; }
+            if (!actor.isAlive() || !online.contains(focus) || actor.level()!=focus.level() || actor.distanceTo(focus)>60) { vanish(); return; }
             Gifts.scan(actor,state,(p,points) -> signal(p,"gift",60,points));
             for (var p : online) {
                 if (near(p,12) && p.hasLineOfSight(actor)) signal(p,"time",20,1);
             }
-            if (!actor.isAlive() || !online.contains(focus) || actor.level() != focus.level()
-                    || actor.distanceTo(focus) > 60 || --remaining <= 0 || !watch.update(actor, focus)) vanish();
+            if (hugging>0) {
+                if (!intimate(focus) || --hugging==0) endHug();
+                else {
+                    actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,focus.getEyePosition());
+                    if (actor.distanceTo(focus)>1.35) actor.getNavigation().moveTo(focus,.8);
+                    else actor.getNavigation().stop();
+                    focus.level().sendParticles(ParticleTypes.HEART,actor.getX(),actor.getY()+2,actor.getZ(),1,.25,.15,.25,0);
+                    return;
+                }
+            }
+            if (--remaining <= 0) { vanish(); return; }
+            boolean chosen = focus.getUUID().equals(state.selection.favorite());
+            if (chosen && protect()) return;
+            if (chosen && state.bond.trust>=20 && near(focus,6)) {
+                actor.getNavigation().stop();
+                actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,focus.getEyePosition());
+                return;
+            }
+            if (!watch.update(actor, focus)) vanish();
             return;
         }
         if (online.isEmpty() || --delay > 0) return;
@@ -126,9 +223,11 @@ final class Director {
             ((net.minecraft.server.level.ServerLevel) actor.level()).sendParticles(ParticleTypes.SMOKE, actor.getX(), actor.getY()+1, actor.getZ(), 12, .2,.5,.2,.01);
             actor.discard();
         }
+        endHug();
         actor = null;
         focus = null;
-        delay = state.selection.favorite() == null ? 32 + random.nextInt(120) : 12 + random.nextInt(48);
+        threat = null;
+        delay = state.selection.favorite() == null ? 32 + random.nextInt(120) : 12 + random.nextInt(state.bond.jealousy>45 ? 18 : 48);
     }
 
     private boolean spawn(ServerPlayer player) {

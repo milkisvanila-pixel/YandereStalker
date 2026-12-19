@@ -24,6 +24,20 @@ public final class StalkerClient implements ClientModInitializer {
 
     static final class State extends HumanoidRenderState {
         int appearance;
+        boolean hug;
+    }
+
+    static final class Human extends HumanoidModel<State> {
+        Human(ModelPart root) { super(root); }
+        @Override public void setupAnim(State state) {
+            super.setupAnim(state);
+            if (state.hug) {
+                leftArm.xRot = rightArm.xRot = -1.44F;
+                leftArm.yRot = .31F;
+                rightArm.yRot = -.31F;
+                head.zRot = .15F;
+            }
+        }
     }
 
     static final class Shadow extends HumanoidModel<State> {
@@ -43,7 +57,7 @@ public final class StalkerClient implements ClientModInitializer {
         private final HumanoidModel<State> human;
         private final Shadow shadow;
         Renderer(EntityRendererProvider.Context context) {
-            super(context, new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER)), 0.45F);
+            super(context, new Human(context.bakeLayer(ModelLayers.PLAYER)), 0.45F);
             human = model;
             shadow = new Shadow(context.bakeLayer(ModelLayers.PLAYER));
         }
@@ -51,6 +65,7 @@ public final class StalkerClient implements ClientModInitializer {
         @Override public void extractRenderState(StalkerEntity entity, State state, float delta) {
             super.extractRenderState(entity,state,delta);
             state.appearance = skin;
+            state.hug = entity.hugging();
         }
         @Override public void submit(State state, PoseStack pose, SubmitNodeCollector nodes, CameraRenderState camera) {
             model = state.appearance < 0 ? shadow : human;
