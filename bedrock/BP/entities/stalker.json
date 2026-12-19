@@ -1,0 +1,135 @@
+{
+  "format_version": "1.21.90",
+  "minecraft:entity": {
+    "description": {
+      "identifier": "ys:stalker",
+      "is_summonable": true,
+      "is_spawnable": false,
+      "properties": {
+        "ys:look": {
+          "type": "int",
+          "range": [
+            0,
+            3
+          ],
+          "default": 0,
+          "client_sync": true
+        },
+        "ys:pose": {
+          "type": "int",
+          "range": [
+            0,
+            4
+          ],
+          "default": 0,
+          "client_sync": true
+        }
+      }
+    },
+    "component_groups": {
+      "ys:bonded": {
+        "minecraft:is_tamed": {}
+      },
+      "ys:follow": {
+        "minecraft:behavior.follow_owner": {
+          "priority": 2,
+          "speed_multiplier": 1.15,
+          "start_distance": 4,
+          "stop_distance": 2,
+          "can_teleport": true
+        }
+      }
+    },
+    "components": {
+      "minecraft:type_family": {
+        "family": [
+          "ys_stalker",
+          "mob"
+        ]
+      },
+      "minecraft:health": {
+        "value": 40,
+        "max": 40
+      },
+      "minecraft:persistent": {},
+      "minecraft:physics": {},
+      "minecraft:pushable": {
+        "is_pushable": false,
+        "is_pushable_by_piston": false
+      },
+      "minecraft:collision_box": {
+        "width": 0.56,
+        "height": 1.86
+      },
+      "minecraft:movement": {
+        "value": 0.27
+      },
+      "minecraft:movement.basic": {},
+      "minecraft:jump.static": {},
+      "minecraft:navigation.walk": {
+        "can_path_over_water": true,
+        "avoid_damage_blocks": true,
+        "can_pass_doors": true
+      },
+      "minecraft:behavior.float": {
+        "priority": 0
+      },
+      "minecraft:behavior.look_at_player": {
+        "priority": 3,
+        "look_distance": 14,
+        "probability": 1.0
+      },
+      "minecraft:tameable": {
+        "probability": 1,
+        "tame_items": [],
+        "tame_event": {
+          "event": "ys:bond",
+          "target": "self"
+        }
+      },
+      "minecraft:interact": {
+        "interactions": [
+          {
+            "interact_text": "action.interact.ys",
+            "on_interact": {
+              "event": "ys:talk",
+              "target": "self"
+            }
+          }
+        ]
+      },
+      "minecraft:damage_sensor": {
+        "triggers": [
+          {
+            "cause": "all",
+            "deals_damage": "no"
+          }
+        ]
+      }
+    },
+    "events": {
+      "ys:talk": {},
+      "ys:bond": {
+        "add": {
+          "component_groups": [
+            "ys:bonded"
+          ]
+        }
+      },
+      "ys:go": {
+        "add": {
+          "component_groups": [
+            "ys:follow"
+          ]
+        }
+      },
+      "ys:stay": {
+        "remove": {
+          "component_groups": [
+            "ys:follow"
+          ]
+        }
+      }
+    }
+  }
+}

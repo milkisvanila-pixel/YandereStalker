@@ -1,0 +1,53 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "ys:stalker",
+      "materials": {
+        "default": "entity_alphatest"
+      },
+      "textures": {
+        "shadow": "textures/entity/ys/shadow",
+        "human0": "textures/entity/ys/human0",
+        "human1": "textures/entity/ys/human1",
+        "human2": "textures/entity/ys/human2"
+      },
+      "geometry": {
+        "default": "geometry.ys.stalker"
+      },
+      "animations": {
+        "walk": "animation.ys.walk",
+        "look": "animation.ys.look",
+        "hug": "animation.ys.hug",
+        "kiss": "animation.ys.kiss",
+        "hand": "animation.ys.hand",
+        "pat": "animation.ys.pat"
+      },
+      "scripts": {
+        "animate": [
+          {
+            "walk": "q.property('ys:pose') == 0"
+          },
+          {
+            "look": "q.property('ys:pose') == 0"
+          },
+          {
+            "hug": "q.property('ys:pose') == 1"
+          },
+          {
+            "kiss": "q.property('ys:pose') == 2"
+          },
+          {
+            "hand": "q.property('ys:pose') == 3"
+          },
+          {
+            "pat": "q.property('ys:pose') == 4"
+          }
+        ]
+      },
+      "render_controllers": [
+        "controller.render.ys"
+      ]
+    }
+  }
+}

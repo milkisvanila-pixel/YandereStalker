@@ -1,0 +1,29 @@
+{
+  "format_version": 2,
+  "header": {
+    "name": "Yandere Stalker • Ресурсы",
+    "description": "Одиночный мир • 0.1.0",
+    "uuid": "de0de47c-7137-5441-a989-ad1a66c24f7e",
+    "version": [
+      0,
+      1,
+      0
+    ],
+    "min_engine_version": [
+      1,
+      21,
+      90
+    ]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "18506dc4-23b9-5071-a381-3165e0a5cb7e",
+      "version": [
+        0,
+        1,
+        0
+      ]
+    }
+  ]
+}
