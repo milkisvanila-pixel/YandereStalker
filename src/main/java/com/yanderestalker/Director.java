@@ -279,7 +279,8 @@ final class Director {
         return true;
     }
 
-    private final Optional<PhoneAI> ai;
+    private Optional<PhoneAI> ai;
+    private boolean addressedChat;
     private boolean waiting;
     private final Memory memory;
     private Memory.State state;
@@ -287,6 +288,8 @@ final class Director {
     Director(MinecraftServer server) {
         this.server = server;
         ai = PhoneAI.load(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir());
+        try { addressedChat=com.yanderestalker.chat.ChatSettings.load(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir()).chat; }
+        catch(Exception ignored) { addressedChat=false; }
         memory = server.overworld().getDataStorage().computeIfAbsent(Memory.TYPE);
         state = memory.state;
     }
@@ -333,17 +336,7 @@ final class Director {
         } else if (page==7) {
             page=1;
             var text=input.text().strip().replaceAll("[\\p{Cntrl}§]","");
-            if (!waiting && !text.isBlank() && text.length()<=100 && now-lastReply>=160) {
-                lastReply=now;
-                String fallback=story.reply(state.bond,text);
-                if (ai.isPresent() && eligible(p,ai.get()) && !Keywords.rejects(text))
-                    generate(p,text,fallback,ai.get());
-                else {
-                    String job=Jobs.local(text);
-                    story.say(p,job.isEmpty() || Keywords.rejects(text)?fallback:order(p,job));
-                }
-                memory.setDirty();
-            } else {
+            if (text.length()>100 || !talk(p,text)) {
                 net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,
                     new com.yanderestalker.network.Reply(-1,"Подожди немного…"));
                 return;
@@ -411,7 +404,63 @@ final class Director {
         return bot.info();
     }
 
+    // Invoked only via the in-process client on the integrated server thread.
+    void configure(com.yanderestalker.chat.ChatSettings options,String key,int action,java.util.function.Consumer<String> reply) {
+        var profile=server.getSingleplayerProfile();
+        var player=profile==null?null:server.getPlayerList().getPlayer(profile.id());
+        if(player==null) { reply.accept("Открой одиночный мир"); return; }
+        if(waiting || ai.filter(PhoneAI::busy).isPresent()) { reply.accept("Дождись ответа ИИ"); return; }
+        if(action==2 && !options.enabled) { reply.accept("Сначала включи ИИ"); return; }
+        if(action==1 && state.selection.favorite()!=null && !player.getUUID().equals(state.selection.favorite())) {
+            reply.accept("У спутника уже есть другой хозяин"); return;
+        }
+        try {
+            var next=options.save(net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir(),key);
+            next.ifPresent(bot -> bot.inheritRateLimit(ai.orElse(null)));
+            ai.ifPresent(old->old.enabled=false);
+            ai=next;
+            addressedChat=options.chat;
+        } catch(IllegalArgumentException ex) { reply.accept(ex.getMessage()); return; }
+        catch(Exception ex) { reply.accept("Не удалось сохранить настройки"); return; }
+        if(action==2) {
+            var bot=ai.orElseThrow();
+            bot.ask("Ответь одним словом: привет","Проверка связи.").thenAccept(line ->
+                reply.accept(line.isEmpty()?"Ошибка • "+bot.status:"Связь есть • "+bot.status));
+        } else if(action==1) {
+            if(state.selection.favorite()==null) {
+                state.selection.bind(player.getUUID());
+                focus=player;
+                sync(player);
+                if(actor!=null) snapshot();
+            }
+            state.story.unlocked=true;
+            state.story.visits=Math.max(state.story.visits,2);
+            if(!state.dead && !state.hidden && !near(player,6) && state.task.equals("follow")) summon(player);
+            memory.setDirty();
+            state.story.say(player,"Я здесь. Напиши в чат «Сталкер, привет!»");
+            reply.accept("Начали");
+        } else reply.accept("Сохранено");
+    }
+
+    private boolean talk(ServerPlayer p,String text) {
+        int now=server.getTickCount();
+        if(waiting || text.isBlank() || text.length()>256 || now-lastReply<30) return false;
+        lastReply=now;
+        String fallback=state.story.reply(state.bond,text);
+        if(ai.isPresent() && eligible(p,ai.get()) && !Keywords.rejects(text))
+            generate(p,text,fallback,ai.get());
+        else {
+            String job=Jobs.local(text);
+            state.story.say(p,job.isEmpty() || Keywords.rejects(text)?fallback:order(p,job));
+        }
+        memory.setDirty();
+        return true;
+    }
+
     private void generate(ServerPlayer p,String text,String fallback,PhoneAI bot) {
+        generate(p,text,fallback,bot,false);
+    }
+    private void generate(ServerPlayer p,String text,String fallback,PhoneAI bot,boolean proactive) {
         UUID id=p.getUUID();
         String context="Настроение: "+state.bond.mood()+". "+(near(p,10)?"Ты рядом.":"Ты вдали.")+
             (p.level().isDarkOutside()?" Сейчас темно.":" Сейчас светло.")+" Задание: "+state.story.quest();
@@ -424,9 +473,9 @@ final class Director {
             var parsed=PhoneAI.parse(answer);
             boolean local=parsed.text().isBlank();
             String line=local ? fallback+" • "+bot.status : parsed.text();
-            if(bot.worldContext && !parsed.actions().isEmpty()) line+=" "+state.jobs.propose(parsed.actions());
-            else if(local && !Jobs.local(text).isEmpty()) line+=" "+state.jobs.propose(List.of(Jobs.local(text)));
-            if (!local) bot.remember(text,line);
+            if(!proactive && bot.worldContext && !parsed.actions().isEmpty()) line+=" "+state.jobs.propose(parsed.actions());
+            else if(!proactive && local && !Jobs.local(text).isEmpty()) line+=" "+state.jobs.propose(List.of(Jobs.local(text)));
+            if (!local && !proactive) bot.remember(text,line);
             var current=server.getPlayerList().getPlayer(id);
             if (current==null) state.story.rememberAnswer(line);
             else {
@@ -494,6 +543,14 @@ final class Director {
     }
 
     void chat(ServerPlayer p, String text) {
+        if(p.isAlive() && !p.isSpectator() && p.getUUID().equals(state.selection.favorite())
+                && addressedChat) {
+            var message=com.yanderestalker.chat.ChatSettings.addressed(text,state.name);
+            if(!message.isEmpty()) {
+                if(!talk(p,message)) p.sendSystemMessage(Component.literal("Подожди ответа и повтори сообщение."),true);
+                return;
+            }
+        }
         boolean looking = near(p,14) && p.hasLineOfSight(actor)
             && p.getLookAngle().dot(actor.getEyePosition().subtract(p.getEyePosition()).normalize()) > .96;
         if (p.getUUID().equals(state.selection.favorite()) && near(p,24) && !looking
@@ -756,7 +813,7 @@ final class Director {
         else actor.getNavigation().stop();
     }
 
-    private static void feelings(ServerPlayer p,Memory.State state,boolean close) {
+    private void feelings(ServerPlayer p,Memory.State state,boolean close) {
         var b=state.bond;
         int now=state.story.seconds;
         b.loneliness=Math.clamp(b.loneliness+(close?-3:1),0,100);
@@ -771,7 +828,10 @@ final class Director {
             b.resentment>45?"Я всё ещё помню наш спор.":b.joy>20?"С тобой мне хорошо.":
             b.suspicion>35?"Ты от меня что-то скрываешь?":
             b.love>60?"Можно я побуду рядом?":"У нас ещё есть цель. "+Journey.STEPS[state.progression]+".";
-        state.story.say(p,line);
+        boolean available=!waiting && !state.hidden && !state.dead && close && hugging==0 && !actor.isSleeping() && !p.isSleeping();
+        if(ai.filter(bot -> eligible(p,bot) && bot.canInitiate(now,server.getTickCount()-lastReply,available,b.refusals)).isPresent()) {
+            generate(p,"Начни разговор сам. Предложи одно совместное занятие. Не предлагай действий в actions.",line,ai.get(),true);
+        } else state.story.say(p,line);
     }
     void death(LivingEntity victim) {
         if(victim instanceof ServerPlayer player && player.getUUID().equals(state.selection.favorite())) {

@@ -23,6 +23,15 @@ public class YandereStalker implements ModInitializer {
         BuiltInRegistries.ENTITY_TYPE, KEY, EntityType.Builder.of(StalkerEntity::new, MobCategory.CREATURE)
             .sized(0.6F, 1.95F).clientTrackingRange(10).noSave().noSummon().build(KEY));
 
+    public static void configure(net.minecraft.server.MinecraftServer server,com.yanderestalker.chat.ChatSettings settings,
+                                 String key,int action,java.util.function.Consumer<String> reply) {
+        server.execute(()->{
+            var director=directors.get(server);
+            if(director!=null) director.configure(settings,key,action,reply);
+            else reply.accept("Мир закрыт");
+        });
+    }
+
     @Override public void onInitialize() {
         net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback.EVENT.register((dispatcher, access, environment) -> Controls.register(dispatcher,directors::get));
         PayloadTypeRegistry.clientboundPlay().register(Look.TYPE,Look.CODEC);

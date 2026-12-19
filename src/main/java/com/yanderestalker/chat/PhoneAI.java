@@ -16,7 +16,7 @@ public final class PhoneAI {
         # OpenAI-compatible private chat. Set both enabled and apiKey locally.
         enabled=false
         baseUrl=https://token-shop.online/v1
-        model=gpt-5.4-mini
+        model=deepseek-v4-flash
         apiKey=
         maxTokens=360
         requestsPerMinute=5
@@ -25,12 +25,15 @@ public final class PhoneAI {
         dailyTokenLimit=50000
         worldContext=false
         multiplayer=false
+        addressedChat=false
+        initiative=false
         """;
     private final String key,model;
     private final URI endpoint;
     private final int limit,rpm,window,max;
     private final double temperature;
-    public final boolean worldContext,multiplayer;
+    public final boolean worldContext,multiplayer,initiative;
+    public boolean busy() { return busy.get(); }
     public volatile boolean enabled=true;
     public volatile String status="готов";
     private final Path usageFile;
@@ -41,7 +44,7 @@ public final class PhoneAI {
     private final Deque<JsonObject> recent=new ArrayDeque<>();
     private final Deque<Long> calls=new ArrayDeque<>();
 
-    private PhoneAI(Properties props,Path directory) throws Exception {
+    PhoneAI(Properties props,Path directory) throws Exception {
         key=props.getProperty("apiKey","").strip();
         model=props.getProperty("model","gpt-5.4-mini").strip();
         endpoint=URI.create(props.getProperty("baseUrl","https://token-shop.online/v1").strip().replaceAll("/+$","")+"/chat/completions");
@@ -56,6 +59,7 @@ public final class PhoneAI {
         if(!Double.isFinite(temperature) || temperature<0 || temperature>2) throw new IllegalArgumentException();
         worldContext=Boolean.parseBoolean(props.getProperty("worldContext"));
         multiplayer=Boolean.parseBoolean(props.getProperty("multiplayer"));
+        initiative=Boolean.parseBoolean(props.getProperty("initiative"));
         usageFile=directory.resolve("yandere-usage.txt");
         if(Files.exists(usageFile)) {
             var fields=Files.readString(usageFile).split(" ");
@@ -87,6 +91,12 @@ public final class PhoneAI {
         var obj=new JsonObject();
         obj.addProperty("role",role); obj.addProperty("content",text);
         return obj;
+    }
+    public void inheritRateLimit(PhoneAI previous) {
+        if(previous!=null) calls.addAll(previous.calls);
+    }
+    public boolean canInitiate(int seconds,int quietTicks,boolean available,int refusals) {
+        return enabled && initiative && available && refusals==0 && seconds>0 && seconds%360==0 && quietTicks>1200 && !busy();
     }
     public void clear() { recent.clear(); }
     public void remember(String question,String answer) {

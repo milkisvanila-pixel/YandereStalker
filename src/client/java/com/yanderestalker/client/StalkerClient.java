@@ -18,6 +18,7 @@ public final class StalkerClient implements ClientModInitializer {
     static int skin = -1;
     @Override public void onInitializeClient() {
         PhoneScreen.register();
+        ChatScreen.register();
         Wardrobe.register();
         ClientPlayNetworking.registerGlobalReceiver(Appearance.TYPE, (packet, context) -> skin = packet.skin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skin = -1);
