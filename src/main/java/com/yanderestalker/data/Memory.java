@@ -9,7 +9,7 @@ import net.minecraft.world.level.saveddata.*;
 public final class Memory extends SavedData {
     public static final class State {
         public Selection selection = new Selection();
-        public int bread, iron;
+        public int bread, iron, stone;
         public int skin;
         public com.yanderestalker.relationship.Story story = new com.yanderestalker.relationship.Story();
         public com.yanderestalker.relationship.Bond bond = new com.yanderestalker.relationship.Bond();

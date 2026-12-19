@@ -51,6 +51,11 @@ public class YandereStalker implements ModInitializer {
             if (!blocked && damage > 0 && source.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp)
                 directors.get(sp.level().getServer()).damage(sp,victim);
         });
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            if (hand == net.minecraft.world.InteractionHand.MAIN_HAND && player instanceof net.minecraft.server.level.ServerPlayer sp)
+                directors.get(sp.level().getServer()).building(sp);
+            return net.minecraft.world.InteractionResult.PASS;
+        });
         ServerTickEvents.END_SERVER_TICK.register(server -> directors.get(server).tick(server));
         ServerLifecycleEvents.SERVER_STOPPED.register(directors::remove);
     }

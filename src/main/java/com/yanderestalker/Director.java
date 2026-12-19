@@ -23,6 +23,7 @@ final class Director {
     private final Set<UUID> observed = new HashSet<>();
     private ServerPlayer focus;
     private Watch watch;
+    private boolean asleep, wake;
     private int delay = 10 + random.nextInt(30);
     private int remaining;
 
@@ -127,20 +128,33 @@ final class Director {
             case 2 -> "";
             case 3 -> story.status(state.bond);
             case 4 -> story.quest();
-            case 5 -> state.bread+state.iron==0 ? "Сейчас здесь пусто." : "Хлеб × "+state.bread+"   Железо × "+state.iron;
+            case 5 -> state.bread+state.iron+state.stone==0 ? "Сейчас здесь пусто." : "Хлеб × "+state.bread+"   Железо × "+state.iron+"   Булыжник × "+state.stone;
             case 6 -> String.join("\n",story.history);
             default -> "На связи • Твой сталкер";
         };
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Reply(page,body));
     }
 
+    void building(ServerPlayer p) {
+        if (p.getUUID().equals(state.selection.favorite()) && near(p,10) && state.stone>0 && state.bond.trust>=45
+                && !p.isCreative() && !p.isSpectator() && p.getMainHandItem().getItem()==net.minecraft.world.item.Items.COBBLESTONE
+                && p.getMainHandItem().getCount()<=4) {
+            if (p.addItem(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.COBBLESTONE))) {
+                state.stone--;
+                state.story.note("Он подал булыжник для стройки.");
+                memory.setDirty();
+            }
+        }
+    }
+
     private void deliver(ServerPlayer p) {
-        if (state.bread+state.iron==0) return;
+        if (state.bread+state.iron+state.stone==0) return;
         boolean food = state.bread>0;
-        var gift = new net.minecraft.world.item.ItemStack(food ? net.minecraft.world.item.Items.BREAD : net.minecraft.world.item.Items.IRON_INGOT);
+        boolean stone = !food && state.iron==0;
+        var gift = new net.minecraft.world.item.ItemStack(food ? net.minecraft.world.item.Items.BREAD : stone ? net.minecraft.world.item.Items.COBBLESTONE : net.minecraft.world.item.Items.IRON_INGOT);
         if (!p.addItem(gift)) return;
-        if (food) state.bread--; else state.iron--;
-        state.story.note(food ? "Получен хлеб." : "Получено железо.");
+        if (food) state.bread--; else if(stone) state.stone--; else state.iron--;
+        state.story.note(food ? "Получен хлеб." : stone ? "Получен булыжник." : "Получено железо.");
         memory.setDirty();
     }
 
@@ -174,6 +188,11 @@ final class Director {
     void chat(ServerPlayer p, String text) {
         boolean looking = near(p,14) && p.hasLineOfSight(actor)
             && p.getLookAngle().dot(actor.getEyePosition().subtract(p.getEyePosition()).normalize()) > .96;
+        if (p.getUUID().equals(state.selection.favorite()) && near(p,24) && !looking
+                && p.level().players().stream().anyMatch(o -> o!=p && o.distanceTo(p)<6 && text.contains(o.getScoreboardName()))) {
+            state.bond.adjust(0,0,4,0);
+            memory.setDirty();
+        }
         if (near(p,32) && Keywords.kind(text,looking)) signal(p,"chat",40,4);
     }
 
@@ -210,9 +229,14 @@ final class Director {
             online = online.stream().filter(p -> p.getUUID().equals(state.selection.favorite())).toList();
         if (state.selection.favorite()!=null && !online.isEmpty() && server.getTickCount()%20==0) {
             var loved = online.getFirst();
+            if (asleep && !loved.isSleeping() && random.nextBoolean()) {
+                wake=true;
+                delay=1;
+            }
+            asleep=loved.isSleeping();
             state.bond.ignored++;
             state.story.second(loved,state.bond,near(loved,6));
-            if (state.bond.ignored==180 || state.bond.refusals>1) delay=Math.min(delay,10);
+            if (state.bond.ignored>=180 || state.bond.refusals>1) delay=Math.min(delay,10);
             if (state.bond.refusals>=3 && state.story.seconds%35==0) {
                 loved.level().playSound(null,loved.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,net.minecraft.sounds.SoundSource.HOSTILE,.6F,.6F);
                 loved.level().sendParticles(ParticleTypes.ASH,loved.getX(),loved.getY()+1,loved.getZ(),50,2,1,2,.02);
@@ -247,7 +271,11 @@ final class Director {
             if (--remaining <= 0) { vanish(); return; }
             boolean chosen = focus.getUUID().equals(state.selection.favorite());
             if (chosen && protect()) return;
-            if (chosen && state.bond.trust>=20 && near(focus,6)) {
+            if (chosen && state.bond.refusals>=2 && !near(focus,6)) {
+                actor.getNavigation().moveTo(focus,1.0);
+                return;
+            }
+            if (chosen && near(focus,6) && (state.bond.trust>=20 || state.bond.refusals>=2)) {
                 actor.getNavigation().stop();
                 actor.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES,focus.getEyePosition());
                 return;
@@ -275,7 +303,9 @@ final class Director {
                 if (state.bond.trust>45 && player.getFoodData().needsFood() && state.bread>0) deliver(player);
                 memory.setDirty();
             }
-            watch = new Watch(random.nextBoolean());
+            if (state.selection.favorite()==null && state.selection.score(player.getUUID())>=12 && random.nextBoolean())
+                player.sendSystemMessage(Component.literal("Я снова нашёл тебя."),true);
+            watch = new Watch(random.nextBoolean() || state.bond.trust>=45);
             remaining = 20 + random.nextInt(38) + Math.min(25,state.selection.score(player.getUUID()));
             actor.playSound(SoundEvents.ENDERMAN_AMBIENT, 0.35F, 0.65F);
             break;
@@ -299,6 +329,27 @@ final class Director {
         var world = player.level();
         var candidate = YandereStalker.STALKER.create(world, EntitySpawnReason.EVENT);
         if (candidate == null) return false;
+        boolean chosen=player.getUUID().equals(state.selection.favorite());
+        if (wake || random.nextInt(4)<(chosen ? 3 : 1)) {
+            var spot=com.yanderestalker.ai.House.find(player,wake);
+            wake=false;
+            if (spot!=null) {
+                candidate.snapTo(spot.feet(),0,0);
+                if (world.noCollision(candidate) && world.addFreshEntity(candidate)) {
+                    actor=candidate;
+                    if (spot.door() && state.bread>0 && state.selection.score(player.getUUID())>=10) {
+                        var food=actor.spawnAtLocation(world,net.minecraft.world.item.Items.BREAD);
+                        if (food!=null) {
+                            food.setTarget(player.getUUID());
+                            state.bread--;
+                            state.story.note("У двери оставлен хлеб.");
+                            memory.setDirty();
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
         for (int i = 0; i < 24; i++) {
             double angle = player.getRandom().nextDouble() * Math.PI * 2;
             if (i < 8) angle = Math.toRadians(player.getYRot()+90) + random.nextDouble() - .5;

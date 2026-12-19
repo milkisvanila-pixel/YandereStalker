@@ -40,4 +40,29 @@ public class Scenario {
         assert !b.canHug();
         assert b.attachment==100 && b.trust==0;
     }
+    @org.junit.jupiter.api.Test void persistentStoryAndSkin() {
+        var data=new com.yanderestalker.data.Memory.State();
+        var player=UUID.randomUUID();
+        data.selection.accept(player,"gift",10,1200,35);
+        assert data.selection.decide();
+        data.skin=2;
+        data.story.unlocked=true;
+        data.story.messages.add("Привет!");
+        data.story.task=2;
+        data.bond.refusals=3;
+        data.iron=2;
+        var gson=new Gson();
+        var copy=gson.fromJson(gson.toJson(data),com.yanderestalker.data.Memory.State.class);
+        assert player.equals(copy.selection.favorite());
+        assert copy.skin==2 && copy.iron==2;
+        assert copy.story.unlocked && copy.story.messages.getFirst().equals("Привет!");
+        assert copy.story.task==2 && copy.bond.refusals==3;
+        assert copy.bond.mood()==com.yanderestalker.relationship.Bond.Mood.OBSESSED;
+    }
+
+    @org.junit.jupiter.api.Test void oldSaveHasDefaults() {
+        var state=new Gson().fromJson("{\"skin\":1}",com.yanderestalker.data.Memory.State.class);
+        assert !state.story.unlocked && state.skin==1;
+        assert state.bond!=null && state.selection!=null;
+    }
 }

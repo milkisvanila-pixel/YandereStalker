@@ -16,8 +16,10 @@ public final class Gifts {
             if (!stack.getComponentsPatch().isEmpty()) continue;
             boolean bread = stack.getItem() == Items.BREAD;
             boolean iron = stack.getItem() == Items.IRON_INGOT;
-            if (!bread && !iron && stack.getItem() != Items.POPPY) continue;
+            boolean stone = stack.getItem()==Items.COBBLESTONE;
+            if (!bread && !iron && !stone && stack.getItem() != Items.POPPY) continue;
             if (!accept.test(p, iron ? 5 : bread ? 3 : 1)) continue;
+            if (stone) state.stone++;
             if (bread) state.bread++;
             if (iron) state.iron++;
             if (bread || iron) received.accept(p,bread);
