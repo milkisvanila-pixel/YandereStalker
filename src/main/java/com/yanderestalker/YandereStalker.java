@@ -61,6 +61,12 @@ public class YandereStalker implements ModInitializer {
                 directors.get(sp.level().getServer()).building(sp);
             return net.minecraft.world.InteractionResult.PASS;
         });
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.ALLOW_DAMAGE.register((victim,source,amount) ->
+            !(source.getEntity() instanceof StalkerEntity && source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.Projectile)
+                || victim instanceof net.minecraft.world.entity.monster.Enemy);
+        net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents.AFTER_DEATH.register((victim,source) -> {
+            if(victim instanceof net.minecraft.server.level.ServerPlayer player) directors.get(player.level().getServer()).death(player);
+        });
         ServerLifecycleEvents.BEFORE_SAVE.register((server,flush,force) -> {
             var director=directors.get(server);
             if(director!=null) director.snapshot();

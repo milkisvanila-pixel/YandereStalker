@@ -68,6 +68,7 @@ public final class Story {
     public String reply(Bond bond,String text) {
         append(messages,"Ты › "+text);
         if (Keywords.rejects(text)) {
+            bond.resentment=Math.min(100,bond.resentment+10);
             bond.refusals=Math.min(3,bond.refusals+1);
             bond.adjust(3,-8,10,12);
             note("Отказ • "+bond.refusals);
@@ -94,6 +95,8 @@ public final class Story {
             case OFFENDED -> "Он обижен.";
             case OBSESSED -> "Он одержим.";
             case AGGRESSIVE -> "Он в ярости.";
-        } + (b.canHug() ? "\n\nМожно обнять его. Подойди и нажми Shift + ПКМ пустой рукой." : "\n\nПока он держит дистанцию.");
+        } + "\nЛюбовь "+b.love+" • доверие "+b.trust+"\nПривязанность "+b.attachment+" • ревность "+b.jealousy+
+            "\nОбида "+b.resentment+" • страх "+b.fear+"\nРадость "+b.joy+" • одиночество "+b.loneliness+
+            "\nПодозрительность "+b.suspicion+"\nОдержимость "+b.obsession+" • усталость "+b.fatigue + (b.canHug() ? "\n\nМожно обнять его. Подойди и нажми Shift + ПКМ пустой рукой." : "\n\nПока он держит дистанцию.");
     }
 }

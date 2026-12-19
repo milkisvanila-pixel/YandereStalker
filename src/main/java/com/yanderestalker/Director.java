@@ -72,7 +72,7 @@ final class Director {
             state.story.unlocked=true;
             state.story.visits=2;
             state.bond=new com.yanderestalker.relationship.Bond();
-            state.bond.trust=state.bond.attachment=state.stage*100/6;
+            state.bond.love=state.bond.trust=state.bond.attachment=state.stage*100/6;
             if(!state.dead) summon(p);
             return "Этап "+state.stage+" • "+state.story.status(state.bond);
         }
@@ -157,6 +157,7 @@ final class Director {
 
     private void hug(ServerPlayer p) {
         if (hugging > 0) { endHug(); return; }
+        if(actor.isSleeping()) return;
         if (!intimate(p)) {
             p.sendSystemMessage(Component.literal("Давай сначала узнаем друг друга получше."), true);
             return;
@@ -166,6 +167,7 @@ final class Director {
         hugging = 10;
         remaining = Math.max(remaining,16);
         actor.getNavigation().stop();
+        actor.stopUsingItem();
         actor.hugging(true);
         signal(p,"hug",60,3);
         p.sendSystemMessage(Component.literal("Он бережно обнимает тебя."),true);
@@ -175,6 +177,61 @@ final class Director {
         hugging = 0;
         if (actor != null) actor.hugging(false);
     }
+    private int warnAfter,lootUntil;
+    private void survival(ServerPlayer p) {
+        if(actor.isUsingItem() && (threat==null || !threat.isAlive() || actor.distanceTo(threat)>5))
+            actor.stopUsingItem();
+        if(server.getTickCount()<lootUntil) {
+            for(var item:p.level().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,actor.getBoundingBox().inflate(2))) {
+                if(item.getOwner()!=null || item.hasPickUpDelay() || item.getAge()>100 || !actor.hasLineOfSight(item)) continue;
+                var rest=actor.bag.addItem(item.getItem().copy());
+                if(rest.isEmpty()) item.discard(); else item.setItem(rest);
+                break;
+            }
+        }
+        if(server.getTickCount()%80!=0) return;
+        for(int i=0;i<36;i++) {
+            var stack=actor.bag.getItem(i);
+            if(stack.isEmpty()) continue;
+            if(actor.getHealth()<12 && stack.is(net.minecraft.world.item.Items.POTION)) {
+                var contents=stack.get(net.minecraft.core.component.DataComponents.POTION_CONTENTS);
+                if(contents!=null && (contents.is(net.minecraft.world.item.alchemy.Potions.HEALING)
+                        || contents.is(net.minecraft.world.item.alchemy.Potions.STRONG_HEALING))) {
+                    actor.bag.setItem(i,stack.finishUsingItem(p.level(),actor));
+                    return;
+                }
+            }
+            if(p.getFoodData().getFoodLevel()<10 && actor.hunger>=14 && near(p,4)
+                && stack.is(net.minecraft.world.item.Items.BREAD) && p.addItem(stack.copyWithCount(1))) {
+                stack.shrink(1); state.story.say(p,"Поешь. Я не хочу потерять тебя."); return;
+            }
+        }
+    }
+
+    private boolean shoot() {
+        if(!(threat instanceof net.minecraft.world.entity.monster.Enemy) || actor.distanceTo(threat)<5 ||
+            !actor.hasLineOfSight(threat) || actor.bag.countItem(net.minecraft.world.item.Items.ARROW)==0) return false;
+        for(int i=0;i<36;i++) {
+            var stack=actor.bag.getItem(i);
+            if(!stack.is(net.minecraft.world.item.Items.BOW) && !stack.is(net.minecraft.world.item.Items.CROSSBOW)) continue;
+            actor.hand(i);
+            actor.getNavigation().stop();
+            if(hitDelay>0) return true;
+            var direction=threat.getEyePosition().subtract(actor.getEyePosition());
+            var ammo=new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ARROW);
+            var shot=net.minecraft.world.entity.projectile.ProjectileUtil.getMobArrow(actor,ammo,1f,stack);
+            shot.shoot(direction.x,direction.y+direction.horizontalDistance()*.13,direction.z,1.8f,1f);
+            if(focus.level().addFreshEntity(shot)) {
+                actor.bag.removeItemType(net.minecraft.world.item.Items.ARROW,1);
+                stack.hurtAndBreak(1,actor,net.minecraft.world.InteractionHand.MAIN_HAND);
+                actor.playSound(SoundEvents.SKELETON_SHOOT,.5f,1);
+            }
+            hitDelay=4;
+            return true;
+        }
+        return false;
+    }
+
     private boolean protect() {
         if (hitDelay > 0) hitDelay--;
         if (threat == null || !threat.isAlive() || threat.level()!=actor.level()
@@ -188,18 +245,28 @@ final class Director {
         if (threat instanceof ServerPlayer other && (!allowRetaliation || other.isCreative() || other.isSpectator()
                 || !focus.level().getGameRules().get(net.minecraft.world.level.gamerules.GameRules.PVP)
                 || !focus.canHarmPlayer(other) || focus.isAlliedTo(other) || state.bond.aggression<75)) return false;
+        if(server.getTickCount()>warnAfter) {
+            warnAfter=server.getTickCount()+400;
+            focus.sendSystemMessage(Component.literal("Осторожно! ").append(threat.getDisplayName()),true);
+            state.story.note("Опасность • "+threat.blockPosition().toShortString());
+        }
+        lootUntil=server.getTickCount()+120;
         if(actor.getHealth()<9 || threat.getType().getDescriptionId().endsWith(".creeper") && actor.distanceTo(threat)<5) {
             var away=actor.position().subtract(threat.position()).normalize().scale(6).add(actor.position());
             actor.getNavigation().moveTo(away.x,away.y,away.z,1.4);
             state.bond.fear=Math.min(100,state.bond.fear+3);
             return true;
         }
+        if(shoot()) return true;
+        if(hitDelay>0 && actor.getOffhandItem().is(net.minecraft.world.item.Items.SHIELD) && !actor.isUsingItem())
+            actor.startUsingItem(net.minecraft.world.InteractionHand.OFF_HAND);
         for(int i=0;i<36;i++) {
             var held=actor.bag.getItem(i);
             if(held.is(net.minecraft.tags.ItemTags.SWORDS) || held.is(net.minecraft.tags.ItemTags.AXES)) { actor.hand(i); break; }
         }
         actor.getNavigation().moveTo(threat,1.25);
         if (hitDelay==0 && actor.distanceTo(threat)<2.4 && actor.hasLineOfSight(threat)) {
+            actor.stopUsingItem();
             actor.swingForAttack(net.minecraft.world.InteractionHand.MAIN_HAND);
             actor.doHurtTarget(focus.level(),threat);
             hitDelay = 3;
@@ -534,7 +601,12 @@ final class Director {
             state.bond.adjust(0,0,12,28);
             memory.setDirty();
         }
-        if (victim == actor) signal(p,"attack",2,-8);
+        if (victim == actor) {
+            if(signal(p,"attack",2,-8)) {
+                state.bond.resentment=Math.min(100,state.bond.resentment+18);
+                state.story.note("Ссора • "+p.blockPosition().toShortString());
+            }
+        }
         else if (near(p,20) && victim instanceof Mob mob && mob.getTarget()==actor) signal(p,"protect",30,6);
     }
 
@@ -545,12 +617,11 @@ final class Director {
         state.x=actor.blockPosition().getX();
         state.y=actor.blockPosition().getY();
         state.z=actor.blockPosition().getZ();
-        if (actor.getHealth()>0) {
-            var out=net.minecraft.world.level.storage.TagValueOutput.createWithContext(
-                net.minecraft.util.ProblemReporter.DISCARDING,server.registryAccess());
-            actor.saveWithoutId(out);
-            memory.actor=out.buildResult();
-        } else state.dead=true;
+        if (actor.getHealth()<=0) state.dead=true;
+        var out=net.minecraft.world.level.storage.TagValueOutput.createWithContext(
+            net.minecraft.util.ProblemReporter.DISCARDING,server.registryAccess());
+        actor.saveWithoutId(out);
+        memory.actor=out.buildResult();
         memory.setDirty();
     }
 
@@ -567,6 +638,7 @@ final class Director {
         if(next==null) return null;
         if(memory.actor!=null) next.load(net.minecraft.world.level.storage.TagValueInput.create(
             net.minecraft.util.ProblemReporter.DISCARDING,server.registryAccess(),memory.actor.copy()));
+        if(!state.dead && next.getHealth()<=0) { next.setHealth(next.getMaxHealth()); next.deathTime=0; }
         if(state.identity!=null) next.setUUID(state.identity);
         return next;
     }
@@ -643,6 +715,7 @@ final class Director {
             return;
         }
         if(actor.isSleeping()) { if(!p.isSleeping() && server.getTickCount()>sleepUntil) actor.stopSleeping(); else return; }
+        survival(p);
         if(state.task.equals("wait")) { actor.getNavigation().stop(); return; }
         if(near(p,16) && protect()) return;
         if(state.task.equals("work")) {
@@ -663,6 +736,31 @@ final class Director {
         }
         if(!near(p,3)) actor.getNavigation().moveTo(p,1.1);
         else actor.getNavigation().stop();
+    }
+
+    private static void feelings(ServerPlayer p,Memory.State state,boolean close) {
+        var b=state.bond;
+        int now=state.story.seconds;
+        b.loneliness=Math.clamp(b.loneliness+(close?-3:1),0,100);
+        b.fatigue=Math.clamp(b.fatigue+(p.isSleeping()?-20:state.task.equals("work")?2:-1),0,100);
+        b.suspicion=Math.clamp(b.suspicion+(b.jealousy>55?2:-1),0,100);
+        b.obsession=Math.clamp(b.obsession+(b.loneliness>60 && b.attachment>65?3:-1),0,100);
+        b.fear=Math.max(0,b.fear-1);
+        b.joy=Math.max(0,b.joy-1);
+        if(now%180!=0) return;
+        String line=b.loneliness>50?"Ты далеко. Когда вернёшься?":
+            b.fear>30?"Пожалуйста, уйдём отсюда.":b.fatigue>55?"Я устал. Может, домой?":
+            b.resentment>45?"Я всё ещё помню наш спор.":b.joy>20?"С тобой мне хорошо.":
+            b.suspicion>35?"Ты от меня что-то скрываешь?":
+            b.love>60?"Можно я побуду рядом?":"У нас ещё есть цель. "+Journey.STEPS[state.progression]+".";
+        state.story.say(p,line);
+    }
+    void death(LivingEntity victim) {
+        if(victim instanceof ServerPlayer player && player.getUUID().equals(state.selection.favorite())) {
+            state.story.note("Место смерти • "+player.level().dimension().identifier()+" "+player.blockPosition().toShortString());
+            state.bond.fear=100;
+            memory.setDirty();
+        }
     }
 
     void tick(MinecraftServer server) {
@@ -688,7 +786,10 @@ final class Director {
             state.bond.ignored++;
             state.story.second(loved,state.bond,near(loved,6));
             state.ownerName=loved.getScoreboardName();
-            if(state.story.seconds%10==0) Journey.update(loved,state);
+            if(state.story.seconds%10==0) {
+                Journey.update(loved,state);
+                feelings(loved,state,near(loved,8));
+            }
             if (state.bond.ignored>=180 || state.bond.refusals>1) delay=Math.min(delay,10);
             if (state.horror>0 && state.bond.refusals>=3 && state.story.seconds%35==0) {
                 loved.level().playSound(null,loved.blockPosition(),SoundEvents.WARDEN_HEARTBEAT,net.minecraft.sounds.SoundSource.HOSTILE,.6F,.6F);
@@ -702,7 +803,12 @@ final class Director {
             }
             memory.setDirty();
         }
-        if(state.hidden || state.dead) return;
+        if(state.hidden) return;
+        if(state.dead) {
+            if(Boolean.getBoolean("yandere.autoRevive") && !online.isEmpty() && server.getTickCount()%1200==0)
+                debug(online.getFirst(),"revive");
+            return;
+        }
         if(actor==null && state.identity!=null && state.selection.favorite()!=null) restore();
         if(state.selection.favorite()!=null) {
             var p=online.isEmpty()?null:online.getFirst();
