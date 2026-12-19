@@ -168,8 +168,11 @@ final class Director {
     }
 
     private boolean signal(ServerPlayer p, String type, int seconds, int points) {
+        if (p.isSpectator() || !p.isAlive()) return false;
         if (!state.selection.accept(p.getUUID(), type, server.overworld().getGameTime(), seconds*20, points)) return false;
         memory.setDirty();
+        if (type.equals("gift"))
+            p.sendSystemMessage(Component.literal("Он бережно забирает подарок."));
         if (state.selection.favorite()!=null) {
             if (points<0) state.bond.adjust(-2,-10,0,15);
             else if (!type.equals("time")) state.bond.reassure(points);
@@ -201,7 +204,15 @@ final class Director {
             if (near(p,3)) hug(p);
             return;
         }
-        if (near(p,5)) signal(p,"touch",35,3);
+        if (near(p,4) && p.hasLineOfSight(actor) && signal(p,"touch",35,3)) {
+            actor.getNavigation().stop();
+            remaining = Math.max(remaining,12);
+            if (state.selection.favorite()!=null) {
+                p.sendSystemMessage(Component.literal(state.bond.canHug()
+                    ? "Он раскрывает руки. Присядь и нажми ПКМ пустой рукой."
+                    : "Он тихо сжимает твою ладонь."),true);
+            }
+        }
     }
 
     void damage(ServerPlayer p, LivingEntity victim) {
@@ -258,6 +269,9 @@ final class Director {
             for (var p : online) {
                 if (near(p,12) && p.hasLineOfSight(actor)) signal(p,"time",20,1);
             }
+            if (state.selection.favorite()==null && remaining%16==0 && near(focus,16)
+                    && focus.hasLineOfSight(actor) && !focus.isShiftKeyDown())
+                focus.sendSystemMessage(Component.literal("Присядь и подойди тихо. Он боится резких движений."),true);
             if (hugging>0) {
                 if (!intimate(focus) || --hugging==0) endHug();
                 else {

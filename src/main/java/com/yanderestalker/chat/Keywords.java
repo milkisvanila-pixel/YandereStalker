@@ -4,10 +4,31 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 public final class Keywords {
-    private static final Pattern NAME = Pattern.compile("(?U)\\b(сталкер|яндере|stalker|yandere)\\b");
-    private static final Pattern KIND = Pattern.compile("(?U)\\b(привет|люблю|красивый|ты где|спасибо|hello|thanks|love)\\b");
+    private static final Pattern NAME = words("сталкер(?:у)?|яндере|stalker|yandere");
+    private static final Pattern KIND = words("привет(?:ик)?|люблю|красивый|милый|спасибо|скучаю|обними|хороший|рада? видеть|hello|thanks|love");
+    private static final Pattern LOCATION = words("ты где|где ты|где же ты|where are you");
+    private static final Pattern NO = words("отстань|уйди|уходи|оставь меня(?: в покое)?|не люблю|не хочу|нет|leave me alone|go away");
+    private static final Pattern NEGATED = words("не (?:очень )?(?:красивый|милый|хороший|скучаю)|ненавижу|don't love");
+
+    private static Pattern words(String alternatives) {
+        return Pattern.compile("(?U)\\b(?:" + alternatives + ")\\b");
+    }
+
+    private static String normalize(String text) {
+        return text.strip().toLowerCase(Locale.ROOT).replaceAll("[\\s,!?…]+", " ");
+    }
+
+    public static boolean rejects(String text) {
+        return NO.matcher(normalize(text)).find();
+    }
+
+    public static boolean asksWhere(String text) {
+        return LOCATION.matcher(normalize(text)).find();
+    }
+
     public static boolean kind(String text, boolean addressed) {
-        var msg = text.toLowerCase(Locale.ROOT);
-        return (addressed || NAME.matcher(msg).find()) && KIND.matcher(msg).find() && !msg.contains("не люблю");
+        var msg = normalize(text);
+        return (addressed || NAME.matcher(msg).find()) && !NO.matcher(msg).find()
+            && !NEGATED.matcher(msg).find() && (KIND.matcher(msg).find() || LOCATION.matcher(msg).find());
     }
 }

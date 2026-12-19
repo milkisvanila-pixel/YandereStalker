@@ -66,8 +66,7 @@ public final class Story {
 
     public void reply(ServerPlayer p,Bond bond,String text) {
         append(messages,"Ты › "+text);
-        var lower=text.toLowerCase(Locale.ROOT);
-        if (lower.matches(".*(отстань|уйди|оставь меня|не люблю|не хочу|нет\\b).*")) {
+        if (Keywords.rejects(text)) {
             bond.refusals=Math.min(3,bond.refusals+1);
             bond.adjust(3,-8,10,12);
             say(p,switch(bond.refusals) {
@@ -79,7 +78,7 @@ public final class Story {
         } else if (Keywords.kind(text,true)) {
             bond.refusals=Math.max(0,bond.refusals-1);
             bond.reassure(3);
-            say(p,lower.contains("где")?"Совсем близко.":"Мне нравится, когда ты так говоришь.");
+            say(p,Keywords.asksWhere(text)?"Совсем близко.":"Мне нравится, когда ты так говоришь.");
         } else {
             bond.ignored=0;
             say(p,"Я слушаю.");

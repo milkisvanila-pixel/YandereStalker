@@ -10,10 +10,13 @@ public final class Selection {
     public int score(UUID id) { return scores.getOrDefault(id,0); }
     public boolean accept(UUID id, String signal, long tick, int cooldown, int points) {
         if (favorite != null && !favorite.equals(id)) return false;
+        // Merely standing in view may attract attention but cannot seal the choice.
+        if (favorite == null && signal.equals("time") && score(id)>=12) return false;
         var clock = timers.computeIfAbsent(id, key -> new HashMap<>());
         if (clock.getOrDefault(signal,0L) > tick) return false;
         clock.put(signal,tick+cooldown);
-        scores.put(id, Math.clamp(score(id)+points, 0, 100));
+        // Tied leaders must be able to break a tie even after a long session.
+        scores.put(id, Math.clamp((long)score(id)+points, 0, favorite==null ? Integer.MAX_VALUE : 100));
         return true;
     }
 

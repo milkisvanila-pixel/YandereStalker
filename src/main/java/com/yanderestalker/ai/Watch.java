@@ -8,17 +8,22 @@ import net.minecraft.commands.arguments.EntityAnchorArgument.Anchor;
 
 public final class Watch {
     private final boolean approach;
-    private double lastDistance = Double.MAX_VALUE;
+    private double lastDistance;
     private int retreat;
 
     public Watch(boolean approach) { this.approach = approach; }
+
+    public static boolean shouldFlee(double distance, double closing, boolean quiet, boolean sprint) {
+        if (quiet && !sprint) return false;
+        return distance < 5 || distance < 11 && (sprint || closing > 1.4);
+    }
 
     public boolean update(StalkerEntity actor, ServerPlayer player) {
         actor.lookAt(Anchor.EYES, player.getEyePosition());
         var nav = actor.getNavigation();
         double distance = actor.distanceTo(player);
         if (retreat > 0) return --retreat > 0;
-        if (distance < 5 || distance < 11 && lastDistance - distance > 1.4) {
+        if (shouldFlee(distance, lastDistance-distance, player.isShiftKeyDown(), player.isSprinting())) {
             nav.stop();
             if (!cover(actor, player)) return false;
             retreat = 7;
