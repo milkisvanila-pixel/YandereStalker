@@ -19,15 +19,11 @@ class PlansTest {
         jobs.clear();
         assertTrue(jobs.pending.isEmpty());
     }
-    @Test void noSpend(@TempDir Path dir) throws Exception {
+    @Test void invalidEndpoint(@TempDir Path dir) throws Exception {
         var config=dir.resolve("yandere-ai.properties");
         String base="enabled=true\napiKey=example-only\n";
         Files.writeString(config,base+"baseUrl=http://example.org/v1\n");
         assertTrue(PhoneAI.load(dir).isEmpty());
-        Files.writeString(config,base+"dailyTokenLimit=0\n");
-        var bot=PhoneAI.load(dir).orElseThrow();
-        assertEquals("",bot.ask("Привет","").join());
-        assertEquals("дневной лимит",bot.status);
         assertFalse(Files.exists(dir.resolve("yandere-usage.txt")));
     }
 }

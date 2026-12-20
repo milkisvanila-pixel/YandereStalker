@@ -22,7 +22,6 @@ public final class PhoneAI {
         requestsPerMinute=5
         temperature=0.7
         contextWindow=8192
-        dailyTokenLimit=50000
         worldContext=false
         multiplayer=false
         addressedChat=false
@@ -30,7 +29,7 @@ public final class PhoneAI {
         """;
     private final String key,model;
     private final URI endpoint;
-    private final int limit,rpm,window,max;
+    private final int rpm,window,max;
     private final double temperature;
     public final boolean worldContext,multiplayer,initiative;
     public boolean busy() { return busy.get(); }
@@ -54,7 +53,6 @@ public final class PhoneAI {
         max=Math.clamp(Integer.parseInt(props.getProperty("maxTokens","360")),32,2048);
         rpm=Math.clamp(Integer.parseInt(props.getProperty("requestsPerMinute","5")),1,60);
         window=Math.clamp(Integer.parseInt(props.getProperty("contextWindow","8192")),1024,65536);
-        limit=Math.max(0,Integer.parseInt(props.getProperty("dailyTokenLimit","50000")));
         temperature=Double.parseDouble(props.getProperty("temperature","0.7"));
         if(!Double.isFinite(temperature) || temperature<0 || temperature>2) throw new IllegalArgumentException();
         worldContext=Boolean.parseBoolean(props.getProperty("worldContext"));
@@ -85,7 +83,7 @@ public final class PhoneAI {
     }
     private String today() { return LocalDate.now(ZoneOffset.UTC).toString(); }
     public String info() {
-        return (enabled?"Вкл":"Выкл")+" • "+model+" • "+status+" • UTC "+(today().equals(day)?used:0)+"/"+limit+" • мир "+worldContext;
+        return (enabled?"Вкл":"Выкл")+" • "+model+" • "+status+" • UTC "+(today().equals(day)?used:0)+" • мир "+worldContext;
     }
     private static JsonObject message(String role,String text) {
         var obj=new JsonObject();
@@ -147,7 +145,6 @@ public final class PhoneAI {
                 if(!day.equals(today())) { day=today(); used=0; }
                 int reserve=body.getBytes(StandardCharsets.UTF_8).length+max+128;
                 if(reserve>window) return fail("короткое окно контекста");
-                if(used+reserve>limit) return fail("дневной лимит");
                 if(!enabled) return "";
                 used+=reserve; save(); calls.add(now);
                 var req=HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(12))

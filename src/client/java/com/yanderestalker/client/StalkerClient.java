@@ -21,6 +21,7 @@ public final class StalkerClient implements ClientModInitializer {
     static int skin = -1;
     @Override public void onInitializeClient() {
         PhoneScreen.register();
+        CompanionScreen.register();
         KissHud.register();
         ChatScreen.register();
         Wardrobe.register();

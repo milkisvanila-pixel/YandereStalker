@@ -272,7 +272,7 @@ final class Director {
         if (hitDelay==0 && actor.distanceTo(threat)<2.4 && actor.hasLineOfSight(threat)) {
             actor.stopUsingItem();
             actor.swingForAttack(net.minecraft.world.InteractionHand.MAIN_HAND);
-            actor.doHurtTarget(focus.level(),threat);
+            if(actor.doHurtTarget(focus.level(),threat) && !(threat instanceof ServerPlayer)) state.jobs.skills.xp++;
             hitDelay = 3;
             if (threat instanceof ServerPlayer) threat = null;
         }
@@ -321,10 +321,36 @@ final class Director {
         net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,new com.yanderestalker.network.Appearance(visible));
     }
 
+    private int lastStatus=-20;
+    private void status(ServerPlayer p,int action) {
+        if(!p.getUUID().equals(state.selection.favorite())) {
+            if(action==60) p.sendSystemMessage(Component.literal("Сначала познакомься со спутником • K → Начать чат"),true);
+            return;
+        }
+        int now=server.getTickCount();
+        if(now==lastStatus) return;
+        lastStatus=now;
+        var jobs=state.jobs;
+        var skills=jobs.skills;
+        if(action>=61 && action<=63) skills.train(action-60);
+        if(action==64) jobs.clearPath=!jobs.clearPath;
+        if(action>=61 && action<=64) memory.setDirty();
+        boolean live=actor!=null && actor.isAlive() && !actor.isRemoved();
+        var pos=live?actor.blockPosition():new BlockPos(state.x,state.y,state.z);
+        String where=live?actor.level().dimension().identifier().getPath():state.dimension;
+        String distance=live && p.level()==actor.level()?Math.round(actor.distanceTo(p))+" м":"другое измерение";
+        String label=state.dead?"Погиб":state.hidden?"Скрыт":!live?"Последняя позиция":distance;
+        String hp=live?"Здоровье "+(int)actor.getHealth()+"/"+(int)actor.getMaxHealth()+"    Еда "+actor.hunger+"/20":"Нет связи";
+        String work=jobs.activity.isBlank()?taskName():jobs.activity;
+        panel(p,action==60?60:65,label+" • "+where+"\nXYZ  "+pos.toShortString()+"\n"+hp+"    Доверие "+state.bond.trust+
+            "\n"+work+"\n"+skills.xp+"\n"+skills.points()+"\n"+skills.power+"\n"+skills.vitality+"\n"+skills.mining+"\n"+jobs.clearPath);
+    }
+
     private int lastRequest=-10, lastReply=-200;
     void phone(ServerPlayer p, com.yanderestalker.network.Request input) {
         if (!canStyle(p)) return;
         int requested=input.action();
+        if(requested>=60 && requested<=65) { status(p,requested); return; }
         boolean early=soloOwner(p) || !state.story.unlocked && !near(p,5);
         if(early && (requested==0 || requested==2 || requested>=10 && requested<=12)) {
             if(server.getTickCount()-lastRequest<3) return;
@@ -809,6 +835,9 @@ final class Director {
         if(state.pixels.isEmpty()) { if(actor.hasCustomName()) actor.setCustomName(null); }
         else if(!actor.hasCustomName() || !actor.getName().getString().equals(state.name)) actor.setCustomName(Component.literal(state.name));
         actor.equip();
+        var stats=state.jobs.skills;
+        actor.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.ATTACK_DAMAGE).setBaseValue(5+stats.power);
+        actor.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).setBaseValue(40+4*stats.vitality);
         if(actor.isRemoved() || !actor.isAlive()) { unloaded(actor); return; }
         if(p==null || !p.isAlive() || p.isSpectator()) {
             actor.getNavigation().stop();

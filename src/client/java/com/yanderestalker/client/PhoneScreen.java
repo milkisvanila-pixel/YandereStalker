@@ -36,6 +36,10 @@ final class PhoneScreen extends Screen {
         });
         ClientPlayNetworking.registerGlobalReceiver(Reply.TYPE,(packet,ctx) -> {
             var gui=ctx.client().gui;
+            if(packet.action()==60 || packet.action()==65) {
+                if(packet.action()==60 || gui.screen() instanceof CompanionScreen) CompanionScreen.update(ctx.client(),packet.text());
+                return;
+            }
             if(packet.action()==-3) {
                 if(gui.screen() instanceof PhoneScreen phone && phone.page==8) gui.setScreen(null);
                 return;
@@ -145,7 +149,7 @@ final class PhoneScreen extends Screen {
             String[] options=switch(page) {
                 case 7 -> new String[]{"Поговорить","Близость","Поручения","Инвентарь","Состояние","Наш дом","Внешность","История"};
                 case 8 -> new String[]{"Обнять","Поцеловать","За руку","Погладить","Комплимент","Подарить","Извиниться","Посидеть","Спать рядом","Закончить"};
-                default -> new String[]{"За мной","Жди здесь","Домой","Защищай","Сруби дуб","Урожай","Домик","Факелы","Подтвердить","Отменить"};
+                default -> new String[]{"За мной","Жди здесь","Домой","Защищай","Сруби дерево","Урожай","Домик","Факелы","Подтвердить","Отменить"};
             };
             for(int i=0;i<options.length;i++) tile(options[i],-97+99*(i%2),-43+24*(i/2),95,22,20+(page-7)*10+i);
         } else if(page==0) {

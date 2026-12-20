@@ -11,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PhoneAITest {
     @Test void optInAndLocalStub(@TempDir Path config) throws Exception {
         assertTrue(PhoneAI.load(config).isEmpty());
-        Files.writeString(config.resolve("yandere-ai.properties"),"enabled=true\napiKey=example-only\n");
+        Files.writeString(config.resolve("yandere-ai.properties"),"enabled=true\napiKey=example-only\ndailyTokenLimit=0\n");
         var bot=PhoneAI.load(config).orElseThrow();
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
         server.createContext("/chat",exchange -> {
