@@ -337,22 +337,24 @@ public final class Jobs {
         } else for(int i=0;i<(key.equals("bridge")?6:1);i++) plan.add(base.south(i));
         return plan;
     }
-    private static boolean site(ServerPlayer p,BlockPos base,boolean river) {
+    private static boolean site(ServerPlayer p,StalkerEntity a,BlockPos base,boolean river) {
         var w=p.level();
         for(var pos:BlockPos.betweenClosed(base.offset(-2,0,-2),base.offset(2,3,2))) {
             if(!allowed(p,pos) || !replaceable(w,pos)) return false;
             if(pos.getY()==base.getY() && !w.getBlockState(pos.below()).isSolidRender()) return false;
         }
+        if(!w.getEntities(a,new AABB(base.offset(-2,0,-2)).expandTowards(4,3,4),
+            e->e instanceof net.minecraft.world.entity.LivingEntity).isEmpty()) return false;
         if(!w.getBlockState(base.north(3).below()).isSolidRender() || !replaceable(w,base.north(3))
             || !replaceable(w,base.north(3).above())) return false;
         return !river || BlockPos.betweenClosedStream(base.offset(-6,-2,-6),base.offset(6,-1,6))
             .anyMatch(v->allowed(p,v) && w.getBlockState(v).is(Blocks.WATER));
     }
-    private BlockPos findSite(ServerPlayer p,boolean river) {
+    private BlockPos findSite(ServerPlayer p,StalkerEntity a,boolean river) {
         var origin=p.blockPosition();
         for(int r=4;r<=15;r++) for(int t=-r;t<=r;t++) for(int dy:new int[]{0,1,-1,2,-2})
             for(var pos:List.of(origin.offset(t,dy,r),origin.offset(t,dy,-r),origin.offset(r,dy,t),origin.offset(-r,dy,t)))
-                if(site(p,pos,river)) return pos;
+                if(site(p,a,pos,river)) return pos;
         return null;
     }
     private static int boards(StalkerEntity a) {
@@ -364,7 +366,7 @@ public final class Jobs {
         var w=p.level();
         boolean bridge=key.equals("bridge"),light=key.equals("light"),hut=!bridge&&!light;
         if(!started) {
-            var origin=hut?findSite(p,key.equals("riverside")):p.blockPosition().south(light?2:1).below(bridge?1:0);
+            var origin=hut?findSite(p,a,key.equals("riverside")):p.blockPosition().south(light?2:1).below(bridge?1:0);
             if(origin==null) return finish("Нужна ровная площадка 5×5 и выход на север в радиусе 15.");
             x=origin.getX(); y=origin.getY(); z=origin.getZ();
             started=true;
@@ -386,6 +388,10 @@ public final class Jobs {
             }
             if(hut) return tree(p,a,true);
             return finish("Нужно ещё досок • "+(need-stock));
+        }
+        if(hut && index==0 && !site(p,a,base,key.equals("riverside"))) {
+            started=false;
+            return "";
         }
         var block=light?Blocks.TORCH:Timber.WOOD.values().stream().filter(b->a.bag.countItem(b.asItem())>0).findFirst().orElseThrow();
         if(light && a.bag.countItem(Items.TORCH)==0) return finish("Дай мне факел.");
