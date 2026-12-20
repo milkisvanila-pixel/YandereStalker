@@ -2,10 +2,7 @@ package com.yanderestalker.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.yanderestalker.network.*;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
@@ -29,24 +26,15 @@ final class PhoneScreen extends Screen {
     private final List<Row> lines = new ArrayList<>();
 
     static void register() {
-        var key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.yandere_stalker.phone",InputConstants.KEY_J,KeyMapping.Category.MISC));
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (key.consumeClick()) if (client.player!=null && (client.getSingleplayerServer()!=null || StalkerClient.skin>=0) && client.gui.screen()==null)
-                send(0,"");
-        });
         ClientPlayNetworking.registerGlobalReceiver(Reply.TYPE,(packet,ctx) -> {
             var gui=ctx.client().gui;
-            if(packet.action()==60 || packet.action()==65) {
-                if(packet.action()==60 || gui.screen() instanceof CompanionScreen) CompanionScreen.update(ctx.client(),packet.text());
-                return;
-            }
             if(packet.action()==-3) {
                 if(gui.screen() instanceof PhoneScreen phone && phone.page==8) gui.setScreen(null);
                 return;
             }
             if (packet.action()==-2) {
                 if (gui.screen() instanceof PhoneScreen phone && phone.page==1) {
-                    var refreshed=new PhoneScreen(new Reply(1,packet.text()));
+                    var refreshed=new PhoneScreen(new Reply(1,packet.text()),phone.parent);
                     String draft=phone.message.getValue();
                     gui.setScreen(refreshed);
                     refreshed.message.setValue(draft);
@@ -55,11 +43,12 @@ final class PhoneScreen extends Screen {
             }
             if (packet.action()==-1) {
                 if (gui.screen() instanceof PhoneScreen phone) phone.warning=packet.text();
+                else if(gui.screen() instanceof CompanionScreen hub) hub.warning(packet.text());
                 return;
             }
             if (packet.action()<0 || packet.action()>=TITLES.length) return;
-            if (gui.screen() instanceof PhoneScreen || (gui.screen()==null && (packet.action()==0 || packet.action()==2 || packet.action()==7)))
-                gui.setScreen(new PhoneScreen(packet));
+            if(gui.screen() instanceof CompanionScreen hub) gui.setScreen(new PhoneScreen(packet,hub));
+            else if(gui.screen() instanceof PhoneScreen phone) gui.setScreen(new PhoneScreen(packet,phone.parent));
         });
     }
 
@@ -67,8 +56,11 @@ final class PhoneScreen extends Screen {
         ClientPlayNetworking.send(new Request(action,text));
     }
 
-    PhoneScreen(Reply packet) {
+    private final CompanionScreen parent;
+    @Override public void onClose() { parent.resume(); }
+    PhoneScreen(Reply packet,CompanionScreen parent) {
         super(Component.literal(TITLES[packet.action()]));
+        this.parent=parent;
         page=packet.action();
         content=packet.text();
     }
@@ -167,7 +159,7 @@ final class PhoneScreen extends Screen {
             tile("Послать",33,53,64,20,7);
             setInitialFocus(message);
         } else if(page==5) tile("Забрать",-97,47,194,22,8);
-        tile(page==0 || page==7 || page==2 && content.equals("early") ? "Закрыть" : "Назад",-97,82,194,20,page==0 || page==7 || page==2 && content.equals("early") ? -1 : page>7 ? 19 : 0);
+        tile("К спутнику",-97,82,194,20,-1);
     }
 
     @Override public boolean isPauseScreen() { return false; }
@@ -179,10 +171,6 @@ final class PhoneScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if(page==1 && message.isFocused() && (event.key()==InputConstants.KEY_RETURN || event.key()==InputConstants.KEY_NUMPADENTER)) {
             act(7);
-            return true;
-        }
-        if(event.key()==InputConstants.KEY_ESCAPE && page!=0 && page!=7) {
-            act(page>7?19:0);
             return true;
         }
         return super.keyPressed(event);

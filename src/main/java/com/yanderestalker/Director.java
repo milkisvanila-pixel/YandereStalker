@@ -323,32 +323,27 @@ final class Director {
 
     private int lastStatus=-20;
     private void status(ServerPlayer p,int action) {
-        if(!p.getUUID().equals(state.selection.favorite())) {
-            if(action==60) p.sendSystemMessage(Component.literal("Сначала познакомься со спутником • K → Начать чат"),true);
-            return;
-        }
+        boolean known=p.getUUID().equals(state.selection.favorite());
+        if(!known && (!soloOwner(p) || action!=60 && action!=65)) return;
         int now=server.getTickCount();
-        if(now==lastStatus) return;
+        if(action==65 && now-lastStatus<5) return;
+        if(action!=65 && now==lastStatus) return;
         lastStatus=now;
         var jobs=state.jobs;
         var skills=jobs.skills;
         if(action>=61 && action<=63) skills.train(action-60);
         if(action==64) jobs.clearPath=!jobs.clearPath;
         if(action>=61 && action<=64) memory.setDirty();
-        boolean live=actor!=null && actor.isAlive() && !actor.isRemoved();
-        var pos=live?actor.blockPosition():new BlockPos(state.x,state.y,state.z);
-        String where=live?actor.level().dimension().identifier().getPath():state.dimension;
-        String distance=live && p.level()==actor.level()?Math.round(actor.distanceTo(p))+" м":"другое измерение";
-        String label=state.dead?"Погиб":state.hidden?"Скрыт":!live?"Последняя позиция":distance;
-        String hp=live?"Здоровье "+(int)actor.getHealth()+"/"+(int)actor.getMaxHealth()+"    Еда "+actor.hunger+"/20":"Нет связи";
-        String work=jobs.activity.isBlank()?taskName():jobs.activity;
-        panel(p,action==60?60:65,label+" • "+where+"\nXYZ  "+pos.toShortString()+"\n"+hp+"    Доверие "+state.bond.trust+
-            "\n"+work+"\n"+skills.xp+"\n"+skills.points()+"\n"+skills.power+"\n"+skills.vitality+"\n"+skills.mining+"\n"+jobs.clearPath);
+        net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(p,
+            CompanionStatus.capture(state,actor,p,action==60,threat!=null && threat.isAlive() && near(p,16)));
     }
 
     private int lastRequest=-10, lastReply=-200;
     void phone(ServerPlayer p, com.yanderestalker.network.Request input) {
-        if (!canStyle(p)) return;
+        if (!canStyle(p)) {
+            if(input.action()==60) p.sendSystemMessage(Component.literal("Меню доступно выбранному игроку."),true);
+            return;
+        }
         int requested=input.action();
         if(requested>=60 && requested<=65) { status(p,requested); return; }
         boolean early=soloOwner(p) || !state.story.unlocked && !near(p,5);
@@ -505,7 +500,7 @@ final class Director {
         if(text.isBlank() || text.length()>256 || command.isEmpty() && (waiting || testing!=null || now-lastReply<30)) return false;
         if(command.isEmpty()) lastReply=now;
         if(soloOwner(p) && (!command.isEmpty() || !Jobs.local(text).isEmpty())) {
-            p.sendSystemMessage(Component.literal("Сначала познакомимся. Для быстрого старта нажми K → Начать чат."));
+            p.sendSystemMessage(Component.literal("Сначала познакомимся. Для быстрого старта нажми U → Связь с ИИ → Начать чат."));
             return true;
         }
         if(!command.isEmpty()) {
@@ -626,7 +621,7 @@ final class Director {
                 if(!Keywords.instruction(text).isEmpty() || Keywords.kind(text,true)
                     || !Jobs.local(text).isEmpty() && !Keywords.rejects(text))
                     message=text;
-                else p.sendSystemMessage(Component.literal("Для ответа начни с «Сталкер, …» • K — настройки"),true);
+                else p.sendSystemMessage(Component.literal("Для ответа начни с «Сталкер, …» • U — меню"),true);
             }
             if(!message.isEmpty()) {
                 if(!talk(p,message,named && addressedChat)) p.sendSystemMessage(Component.literal("Подожди ответа и повтори сообщение."),true);
@@ -726,7 +721,7 @@ final class Director {
             case 24 -> panel(p,10,"Здоровье "+(int)actor.getHealth()+" / "+(int)actor.getMaxHealth()+" • еда "+actor.hunger+
                 "\n"+status+"\nЗанятие • "+taskName()+"\nЭффекты • "+actor.getActiveEffects()+"\n"+state.story.status(state.bond)+
                 "\nРюкзак • четвёртый ряд — панель, пятый — шлем, корпус, ноги, обувь, вторая рука, запасы.");
-            case 25 -> panel(p,7,setHome(p));
+            case 25 -> panel(p,-1,setHome(p));
             default -> {
                 if(id>=30 && id<40) {
                     boolean idle=hugging==0;
@@ -743,7 +738,7 @@ final class Director {
             if (near(p,3)) hug(p);
             return;
         }
-        if(p.getUUID().equals(state.selection.favorite())) { menu(p,19); return; }
+        if(p.getUUID().equals(state.selection.favorite())) { status(p,60); return; }
         if (near(p,4) && p.hasLineOfSight(actor) && signal(p,"touch",35,3)) {
             actor.getNavigation().stop();
             remaining = Math.max(remaining,12);

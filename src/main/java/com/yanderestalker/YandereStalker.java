@@ -5,6 +5,7 @@ import com.yanderestalker.network.Appearance;
 import com.yanderestalker.network.Look;
 import com.yanderestalker.network.Request;
 import com.yanderestalker.network.Reply;
+import com.yanderestalker.network.CompanionView;
 import net.fabricmc.fabric.api.networking.v1.*;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.*;
@@ -40,6 +41,7 @@ public class YandereStalker implements ModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(Appearance.TYPE,Appearance.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Request.TYPE,Request.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Reply.TYPE,Reply.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(CompanionView.TYPE,CompanionView.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(Request.TYPE,(request,ctx) ->
             directors.get(ctx.server()).phone(ctx.player(),request));
         ServerPlayConnectionEvents.JOIN.register((listener, sender, server) ->

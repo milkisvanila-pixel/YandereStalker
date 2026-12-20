@@ -23,7 +23,6 @@ public final class StalkerClient implements ClientModInitializer {
         PhoneScreen.register();
         CompanionScreen.register();
         KissHud.register();
-        ChatScreen.register();
         Wardrobe.register();
         ClientPlayNetworking.registerGlobalReceiver(Appearance.TYPE, (packet, context) -> skin = packet.skin());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skin = -1);

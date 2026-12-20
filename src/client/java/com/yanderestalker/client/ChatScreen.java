@@ -1,12 +1,8 @@
 package com.yanderestalker.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.yanderestalker.YandereStalker;
 import com.yanderestalker.chat.ChatSettings;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
@@ -16,30 +12,23 @@ import java.util.function.*;
 final class ChatScreen extends Screen {
     private final ChatSettings options;
     private EditBox address,model;
-    private String secret="",status="J • внешность   Начать чат • привязка";
+    private String secret="",status="«Начать чат» привяжет спутника";
     private boolean busy;
 
-    static void register() {
-        var key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.yandere_stalker.ai",InputConstants.KEY_K,KeyMapping.Category.MISC));
-        ClientTickEvents.END_CLIENT_TICK.register(client->{
-            while(key.consumeClick()) {
-                if(client.player==null || client.gui.screen()!=null) continue;
-                if(client.getSingleplayerServer()==null) {
-                    client.player.sendSystemMessage(Component.literal("На сервере ИИ настраивает администратор."));
-                    continue;
-                }
-                try {
-                    client.gui.setScreen(new ChatScreen(ChatSettings.load(FabricLoader.getInstance().getConfigDir())));
-                } catch(Exception ex) {
-                    client.player.sendSystemMessage(Component.literal("Не удалось прочитать yandere-ai.properties"));
-                }
-            }
-        });
+    private final CompanionScreen parent;
+    static void open(CompanionScreen hub) {
+        try {
+            var settings=ChatSettings.load(FabricLoader.getInstance().getConfigDir());
+            net.minecraft.client.Minecraft.getInstance().gui.setScreen(new ChatScreen(settings,hub));
+        } catch(Exception ex) { hub.warning("Не удалось прочитать настройки"); }
     }
-    ChatScreen(ChatSettings options) {
+    private ChatScreen(ChatSettings options,CompanionScreen hub) {
         super(Component.literal("Связь со спутником"));
         this.options=options;
+        parent=hub;
     }
+    @Override public void onClose() { parent.resume(); }
+
     private EditBox input(int dy,String label,String initial,int max) {
         var box=new EditBox(font,width/2-78,height/2+dy,219,18,Component.literal(label));
         box.setMaxLength(max); box.setValue(initial);
@@ -57,6 +46,7 @@ final class ChatScreen extends Screen {
         }).bounds(width/2+x,height/2+y,139,19).build());
     }
     @Override protected void init() {
+        button("‹",-142,-108,20,this::onClose);
         address=input(-84,"Адрес",address==null?options.url:address.getValue(),240);
         model=input(-62,"Модель",model==null?options.model:model.getValue(),100);
         button("Вставить ключ",-78,-39,128,()->{

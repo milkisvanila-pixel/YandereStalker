@@ -68,7 +68,7 @@ public final class Jobs {
     }
     private String finish(String error) {
         resetWork(); started=false; stall=index=0;
-        if(!error.isEmpty()) { queue.clear(); return error; }
+        if(!error.isEmpty()) { lastProblem=error; queue.clear(); return error; }
         skills.xp+=5;
         queue.removeFirst();
         return queue.isEmpty()?"Готово. Я закончил.":"";
@@ -163,6 +163,7 @@ public final class Jobs {
     public final Skills skills=new Skills();
     public boolean clearPath=true;
     public String activity="";
+    public String lastProblem="";
     private final List<Long> trunk=new ArrayList<>();
     private long root;
     private String species="";
@@ -170,7 +171,7 @@ public final class Jobs {
     private transient int swings,stuck;
     private int cleared;
     private void resetWork() {
-        trunk.clear(); activity=""; breaking=lastFoot=null; swings=stuck=cleared=0;
+        trunk.clear(); activity=""; lastProblem=""; breaking=lastFoot=null; swings=stuck=cleared=0;
     }
     private static boolean replaceable(ServerLevel w,BlockPos pos) {
         var b=w.getBlockState(pos);

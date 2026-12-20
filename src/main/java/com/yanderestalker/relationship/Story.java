@@ -35,7 +35,7 @@ public final class Story {
         if (!unlocked && visits>=2 && seconds>=45) {
             unlocked=true;
             note("Получен телефон.");
-            say(p,"Это наш телефон. Напиши мне. [J]");
+            say(p,"Это наш телефон. Напиши мне. [U]");
         }
         if (unlocked && seconds%127==0) {
             bell(p);
